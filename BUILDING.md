@@ -14,7 +14,18 @@ Use Windows 10 or 11 x64 with .NET Framework 4.7.2 or later, Direct3D 11, Media 
 
 ## RecompLauncher
 
-The Windows ZIP includes [recomplauncher.json](recomplauncher.json) beside the launcher. To try an unpacked build, turn on Developer tools in RecompLauncher and use **Add a build** on the folder containing **Evil Dead Launcher.exe**. Choose your U.S. Xbox ISO, XISO or extracted disc folder. Easy Setup checks the files and prepares the game offline. **Play** starts Boomstick directly. Use **Skip Easy Setup** to open the usual launcher instead.
+The Windows ZIP includes [recomplauncher.json](recomplauncher.json) beside the launcher. If you're downloading the ZIP from GitHub, extract the whole folder and open **Evil Dead Launcher.exe**. You don't need a RecompLauncher account to play.
+
+For a catalog install, choose your U.S. Xbox ISO, XISO or extracted disc folder in Easy Setup. It checks the files and prepares the game offline. **Play** starts Boomstick directly. Use **Skip Easy Setup** to open the usual launcher instead.
+
+To test a local build in RecompLauncher, open **Settings → Developers**, turn on **Developer tools** and use **Add a build** on the folder containing **Evil Dead Launcher.exe**. [RecompLauncher 0.95 Beta 2](https://github.com/elripalda/RecompLauncher/blob/v0.95.0-beta.2/ui/app.js#L1035-L1037) only shows these tools to verified developers and users with an existing local developer build.
+
+You can also test the same two commands from PowerShell in the extracted folder. Replace the example path with your own Xbox copy. Wait for setup to finish before starting the game.
+
+```powershell
+& '.\Evil Dead Launcher.exe' --prepare '--game=D:\Games\Boomstick.iso' | Out-Host
+if ($LASTEXITCODE -eq 0) { & '.\Evil Dead Launcher.exe' --play | Out-Host }
+```
 
 RecompLauncher keeps its own saves and settings under `recompdata\profile`. Your standalone saves stay in `%LOCALAPPDATA%\xboxrecomp`. To bring over progress, close both programs, back up both profiles and copy the `UDATA`, `TDATA` and `Story` folders and the game's INI files into the new profile. Leave the partition images and caches behind.
 
