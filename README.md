@@ -1,2 +1,26 @@
 # Evil-Dead-A-Fistful-of-Boomstick-Groovy-Edition
-Evil Dead A Fistful of Boomstick: Groovy Edition is an AI recompilation of the original Xbox version of the Evil Dead A Fistful of Boomstick game from 2003! The goal of the project is to breathe life into this game again and almost remaster it even! Allowing for the option of upscaled graphics, smoother controls, brand new outfits, and more!
+I started this project because I wanted to play A Fistful of Boomstick on PC and have it feel as good as it possibly could.
+
+Somewhere along the way, I ended up adding costumes and fixes and eventually, I may have gotten a little carried away.
+
+Groovy Edition is an unofficial, AI-assisted recompilation of the original 2003 Xbox release of Evil Dead: A Fistful of Boomstick for Windows. What started as an effort to bring an old favorite back to life has gradually turned into something closer to a remaster.
+
+The original campaign, Arcade challenges, and everything that made Boomstick so much fun are still here, alongside a handful of new additions for those  who've already beaten the game a dozen times or just wanna re-experience it in a fresh way!
+
+# What's new?
+- Deadite Survival — Fight endless waves of Deadites across 11 arenas, collecting upgrades from the Necronomicon along the way.
+- Boss Rush — Take on all three bosses with one life and increased difficulty.
+- New Game+ — Revisit Dearborn with your hard-earned weapons and spells.
+- 86 achievements and 11 playable outfits, including several familiar faces from outside the Evil Dead universe.
+- Higher resolutions, widescreen support, increased framerates, and optional graphical enhancements.
+- Improved controls, target switching, and customizable button bindings.
+- An interactive, early-2000s-style cheat magazine. Because every good game from 2003 deserves cheat codes.
+The Evil Dead Launcher is also being developed with support for Evil Dead: Regeneration, which is currently a work in progress.
+
+# You'll need your own copy of the original Xbox game to play.
+
+Groovy Edition is still being worked on, and I plan to continue fixing bugs, improving compatibility, and throwing in some more surprises along the way.
+
+Thanks to everyone who's taken the time to play, report bugs, and share their ideas. It's been pretty damn cool seeing how many people still care about this game over 20 years later.
+
+Groovy!
