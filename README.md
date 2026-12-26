@@ -1,4 +1,4 @@
-# Evil-Dead-A-Fistful-of-Boomstick-Groovy-Edition
+# Evil Dead A Fistful of Boomstick: Groovy Edition
 I started this project because I wanted to play A Fistful of Boomstick on PC and have it feel as good as it possibly could.
 
 Somewhere along the way, I ended up adding costumes and fixes and eventually, I may have gotten a little carried away.
