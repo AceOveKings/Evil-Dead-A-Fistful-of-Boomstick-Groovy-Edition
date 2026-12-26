@@ -9,7 +9,7 @@ The original campaign, Arcade challenges, and everything that made Boomstick so 
 
 # What's new?
 - Deadite Survival — Fight endless waves of Deadites across 11 arenas, collecting upgrades from the Necronomicon along the way.
-- Boss Rush — Take on all three bosses with one life and increased difficulty.
+- Boss Rush — Take on all three bosses with one life and increased difficulty. (Unlocks on completion of the story)
 - New Game+ — Revisit Dearborn with your hard-earned weapons and spells.
 - 86 achievements and 11 playable outfits, including several familiar faces from outside the Evil Dead universe.
 - Higher resolutions, widescreen support, increased framerates, and optional graphical enhancements.
