@@ -24,5 +24,3 @@ Groovy Edition is still being worked on, and I plan to continue fixing bugs, imp
 Thanks to everyone who's taken the time to play, report bugs, and share their ideas. It's been pretty damn cool seeing how many people still care about this game over 20 years later.
 
 Groovy!
-
-Co-authored-by: Codex <267193182+codex@users.noreply.github.com>
