@@ -61,6 +61,23 @@ def runtime(folder, wheels):
                     'assert sys.flags.isolated and "pip" not in sys.modules'], check=True)
 
 
+def content_revision(source):
+    """Rebuild imported content only when its inputs or conversion code change."""
+    h=hashlib.sha256()
+    for script in ('disc.py', 'offline.py'):
+        h.update((HERE/script).read_bytes().replace(b'\r\n',b'\n'))
+    with zipfile.ZipFile(source) as archive:
+        for name in sorted(archive.namelist()):
+            relative=name.split('/',1)[1]
+            if relative.startswith(('assets/', 'media/', 'tools/', 'recomp/disc.json', 'src/crystal_lake_shaders.h')):
+                if relative.startswith('tools/release/') and relative not in (
+                        'tools/release/media.py','tools/release/setup_game.py','tools/release/requirements.txt'):
+                    continue
+                h.update(relative.encode('utf-8')+b'\0')
+                h.update(hashlib.sha256(archive.read(name)).digest())
+    return h.hexdigest()
+
+
 def data(dest, source, executable, wheels):
     folder = dest/'Data'
     (folder/'bin').mkdir(parents=True)
@@ -72,7 +89,8 @@ def data(dest, source, executable, wheels):
     subprocess.run([folder/'Runtime/python.exe','-I','-B',HERE/'score.py',
                     folder/'AfterMidnight.adp'],check=True)
     (folder/'Runtime/payload.json').write_text(json.dumps(
-        {'source':sha(source), 'game':sha(executable)}, indent=2)+'\n', encoding='ascii')
+        {'source':sha(source), 'game':sha(executable), 'content':content_revision(source)},
+        indent=2)+'\n', encoding='ascii')
 
 
 def build(dest, pad=None):
@@ -121,6 +139,7 @@ def export(dest, source, executable, wheels):
         build(target,executable.with_name('boomstick_pad.dll'))
         data(target,source,executable,wheels)
         shutil.copyfile(HERE/'PLAY.txt',target/'PLAY.txt')
+        shutil.copyfile(ROOT/'recomplauncher.json',target/'recomplauncher.json')
         shutil.copyfile(ROOT/'THIRD_PARTY.md',target/'Data'/'Credits.md')
         archive = dest/'EvilDead-Boomstick-Windows-x64.zip'
         checksum = archive.with_suffix('.zip.sha256')

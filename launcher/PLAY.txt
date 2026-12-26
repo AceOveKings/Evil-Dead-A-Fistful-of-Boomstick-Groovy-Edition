@@ -1,5 +1,5 @@
 EVIL DEAD LAUNCHER
-Windows x64   /   RC3
+Windows x64   /   Groovy Edition
 
 1. Extract this whole ZIP into a writable folder, such as C:\Games\Evil Dead.
    Leave the Data folder together with Evil Dead Launcher.exe.
@@ -7,6 +7,11 @@ Windows x64   /   RC3
    or Select Folder for extracted Xbox files containing Default.xbe.
    You can also drop the file or folder onto the Boomstick tab.
 3. Wait for setup to finish, then choose Play Game.
+
+Using RecompLauncher? Choose your U.S. Xbox ISO, XISO or extracted game
+folder in Easy Setup. Play starts the game directly after import.
+RecompLauncher keeps a separate profile in recompdata\profile. Launching
+the standalone program normally still uses %LOCALAPPDATA%\xboxrecomp.
 
 The Windows launcher works offline. No Python installation, extra extractor,
 disc mounting, sign-in or developer tools are required. Allow at least 6 GB
@@ -73,8 +78,9 @@ A or Cross also skips the opening logos and demo.
 Verify Files checks your installation without a disc. To import again,
 open ? and choose Import again. A previous installation is kept beside
 the new one as a backup. Keep only backups you still need. For a new
-release, extract to a new folder. Saves are kept separately in
-%LOCALAPPDATA%\xboxrecomp. Setup diagnostics are in Data\Setup.log.
+standalone release, extract to a new folder. Standalone saves are in
+%LOCALAPPDATA%\xboxrecomp and setup diagnostics are in Data\Setup.log.
+RecompLauncher writes its setup diagnostics to recompdata\Setup.log.
 
 Regeneration is a Coming Soon preview. Only Boomstick is playable.
 Credits are in Data\Credits.md. The project source is in Data\Source.zip.

@@ -12,6 +12,14 @@ Player setup runs offline using bundled tools. Keep the `Data` folder beside the
 
 Use Windows 10 or 11 x64 with .NET Framework 4.7.2 or later, Direct3D 11, Media Foundation and standard Windows fonts. Windows N editions need media playback components. See [performance settings](PERFORMANCE.md) for lower-end systems.
 
+## RecompLauncher
+
+The Windows ZIP includes [recomplauncher.json](recomplauncher.json) beside the launcher. To try an unpacked build, turn on Developer tools in RecompLauncher and use **Add a build** on the folder containing **Evil Dead Launcher.exe**. Choose your U.S. Xbox ISO, XISO or extracted disc folder. Easy Setup checks the files and prepares the game offline. **Play** starts Boomstick directly. Use **Skip Easy Setup** to open the usual launcher instead.
+
+RecompLauncher keeps its own saves and settings under `recompdata\profile`. Your standalone saves stay in `%LOCALAPPDATA%\xboxrecomp`. To bring over progress, close both programs, back up both profiles and copy the `UDATA`, `TDATA` and `Story` folders and the game's INI files into the new profile. Leave the partition images and caches behind.
+
+The game files live in `recompdata\Boomstick`. Updates can reuse the verified disc files there. Setup writes `recompdata\Setup.log`. The runtime writes `recompdata\Boomstick\xbox_kernel.log`. Only the profile is listed for save backups.
+
 ## Launcher options
 
 Open **Options** with the gear, **O**, **Menu** on Xbox or **Options** on PlayStation. Display, graphics, game audio, controller bindings and interface settings share the game’s profile. **Save changes** applies edits to the next play session. **Cancel** discards changes. The launcher refreshes its settings when you return from the game.
@@ -30,9 +38,9 @@ Use the D-pad or left stick to navigate, **A / Cross** to select, **B / Circle**
 
 ## Developer installation
 
-These instructions are for compiling the **source ZIP**.
+These instructions work with a Git checkout or the source ZIP.
 
-1. Extract to a new folder separate from your disc files. Allow 7 GB of free space.
+1. Clone the repository or extract the source ZIP to a new folder separate from your disc files. Allow 7 GB of free space.
 2. Install x64 Python 3.13 with pip, the Python launcher and Tk. Install Visual Studio 2022 or newer with the Desktop development with C++ workload, Windows SDK, CMake and Ninja.
 3. Run **Setup.cmd** and select an extracted Xbox folder containing `Default.xbe`. Developer setup uses pip to install the [pinned dependencies](tools/release/requirements.txt) in a private environment and can require internet access.
 4. Launch `build\evil_dead_recomp.exe` when setup finishes.
@@ -74,3 +82,5 @@ py -3.13 tools\release\package.py out\candidate --exe build\evil_dead_recomp.exe
 Omit `--exe` for source only. Windows packaging compiles the launcher using the Windows .NET Framework C# compiler. It builds a private runtime from the build interpreter and the pinned [wheels](launcher/wheels.sha256). Supply `--wheels D:\wheelhouse` for offline packaging. Without that argument the packager fetches its build dependencies with pip. Windows packaging runs [launcher tests](tests/launcher_options.cs) in a temporary profile and renders the [original launcher theme](launcher/score.py) locally. The exporter validates both ZIPs and writes SHA-256 checksums locally. Use a tested Release executable.
 
 Run the disc tests with `py -3.13 tests\launcher_disc.py`. Test the extracted Windows ZIP with a clean profile, an ISO import and file verification. Repeat with a second extraction and the original game folder.
+
+Run `py -3.13 tests\launcher_recomp.py` for RecompLauncher checks. Set `BOOMSTICK_TEST_KIT` to the extracted folder containing the Windows launcher to include the startup and wrong-disc tests. Run those tests with the game closed.

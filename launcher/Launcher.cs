@@ -38,22 +38,36 @@ internal sealed class Launcher : Form {
     bool keys;
     Process game;
     [STAThread]
-    static void Main() {
-        Application.EnableVisualStyles();
-        Application.SetCompatibleTextRenderingDefault(false);
+    static int Main(string[] args) {
+        bool command=args.Length>0 && (args[0]=="--prepare" || args[0]=="--play");
+        try {
+            RecompLauncher.Configure(command);
+        }catch(Exception e){
+            if(command)RecompLauncher.Report(e.Message);
+            else MessageBox.Show(e.Message,"Evil Dead Launcher");
+            return 21;
+        }
         bool first;
         using(var mutex=new Mutex(true,@"Local\EvilDeadBoomstickLauncher1",out first)){
             if(!first){
+                if(command){
+                    RecompLauncher.Report("Close the other Evil Dead Launcher or game session and try again.");
+                    return 22;
+                }
                 IntPtr w=FindWindow(null,"Evil Dead Launcher");
                 if(w!=IntPtr.Zero){if(IsIconic(w))ShowWindow(w,9);SetForegroundWindow(w);}
-                return;
+                return 0;
             }
+            if(command)return RecompLauncher.Run(args);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new Launcher());
+            return 0;
         }
     }
 
     internal Launcher(){
-        data=Path.Combine(root,"Data");home=Path.Combine(root,"Boomstick");
+        data=Path.Combine(root,"Data");home=RecompLauncher.Home;
         Text="Evil Dead Launcher"; Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None;
@@ -174,7 +188,7 @@ internal sealed class Launcher : Form {
         }
     }
 
-    string GameExe {get {return Path.Combine(home,"evil_dead_recomp.exe");}}
+    string GameExe {get {return RecompLauncher.GameExe;}}
     bool playable {get{return ready && !repair;}}
     internal Rectangle Box(Hit h){
         int right=view.Frame.Right, top=view.Frame.Top+18;
@@ -370,7 +384,7 @@ internal sealed class Launcher : Form {
             Hide();
         }catch(Exception){PreviewMusic();error="Could not start the game. Check your files or try importing again.";}
     }
-    static string Quote(string path){
+    internal static string Quote(string path){
         // Windows command line argument quoting for a root directory such as D:\.
         return "\""+path+new string('\\',path.Length-path.TrimEnd('\\').Length)+"\"";
     }
@@ -381,20 +395,13 @@ internal sealed class Launcher : Form {
         if(busy||regen||game!=null||options!=null)return;
         busy=true;cancel=false;error=status="";percent=0;
         stage=input==null?"Checking installed files":"Checking the game disc";
-        string exe=Path.Combine(data,@"Runtime\python.exe");
-        string script=Path.Combine(data,@"Runtime\offline.py");
         Invalidate();
         ThreadPool.QueueUserWorkItem(delegate {
             int result=1;string message="";
             try{
-                var info=new ProcessStartInfo(exe){
-                    Arguments="-I -B -u -X utf8 "+Quote(script)+(input==null?" --verify":" --install "+Quote(input)),
-                    WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,
-                    RedirectStandardOutput=true,StandardOutputEncoding=Encoding.UTF8
-                };
-                info.EnvironmentVariables.Remove("PYTHONHOME");info.EnvironmentVariables.Remove("PYTHONPATH");
+                var info=RecompLauncher.Worker(input==null?"--verify":"--install "+Quote(input));
                 using(var p=Process.Start(info)){
-                    string flag=Path.Combine(data,"cancel-"+p.Id);
+                    string flag=Path.Combine(RecompLauncher.Storage??data,"cancel-"+p.Id);
                     Later(delegate{signal=flag;if(cancel)Stop();});
                     string line;
                     while((line=p.StandardOutput.ReadLine())!=null){
@@ -412,7 +419,7 @@ internal sealed class Launcher : Form {
                 signal="";busy=cancel=false;ClearFocus();CheckInstalled();
                 if(result==2)status="Cancelled";
                 else if(result!=0){
-                    error=message==""?"Setup failed. Check Data\\Setup.log and the extracted launcher files.":message;
+                    error=message==""?"Setup failed. Check Setup.log and the extracted launcher files.":message;
                     if(input==null)repair=true;
                     status="Setup needs attention";
                 }else if(ready)status=input==null?"All files verified":"Installed";

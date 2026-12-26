@@ -17,9 +17,14 @@ from disc import DiscError, import_game
 BIN = Path(__file__).resolve().parent
 DATA = BIN.parent
 ROOT = DATA.parent
-LIBRARY = ROOT / 'Boomstick'
+MANAGED = bool(os.environ.get('RECOMPLAUNCHER_DATA'))
+STORAGE = Path(os.environ['RECOMPLAUNCHER_DATA']).resolve() if MANAGED else ROOT
+LIBRARY = STORAGE / 'Boomstick'
+WORK = STORAGE if MANAGED else DATA
+EASY_SETUP = sys.argv[1:2] == ['--prepare']
+READY = 'prepared.json'
 EXE = 'evil_dead_recomp.exe'
-CANCEL = DATA / ('cancel-' + str(os.getpid()))
+CANCEL = WORK / ('cancel-' + str(os.getpid()))
 INDEX = 'installation.tsv'
 BANNER = 'Boomstick offline v1'
 TOOLS = {
@@ -39,6 +44,10 @@ class Cancelled(Exception):
     pass
 
 
+class WrongCopy(DiscError):
+    pass
+
+
 def check():
     if CANCEL.exists():
         raise Cancelled()
@@ -48,7 +57,8 @@ last = None
 def progress(step, text):
     global last
     if last != (step, text):
-        print(f"STEP|{step}|{text}", flush=True)
+        line = f"progress {step/100:g} {text}" if EASY_SETUP else f"STEP|{step}|{text}"
+        print(line, flush=True)
         last = step, text
 
 
@@ -120,7 +130,7 @@ def prepare(stage, log, movies):
                         progress(85 + current * 10 // len(movies), f'Preparing movies  ·  {current} of {len(movies)}')
                 time.sleep(.2)
             if proc.returncode:
-                raise DiscError(label + ' failed. See Data\\Setup.log for details.')
+                raise DiscError(label + ' failed. See Setup.log for details.')
     setup_game.prepare(execute)
 
 
@@ -152,26 +162,64 @@ def verify():
         progress(min(100, done*100//total), 'Checking installed files')
 
 
+def built(version):
+    """Only accept a completed import for this content revision."""
+    try:
+        if json.loads((LIBRARY/READY).read_bytes()) != version:
+            return False
+        entries = list(index(LIBRARY))
+        return (len(entries) >= 891 and (LIBRARY/'game/Default.xbe').is_file()
+                and all(p.is_file() and p.stat().st_size == n for p, n, _ in entries))
+    except (OSError, ValueError, DiscError):
+        return False
+
+
 def install(source, log):
     progress(1, 'Checking the game disc')
+    # A cancelled process can stop between the two directory renames.
+    rollback = STORAGE/'Boomstick.previous'
+    if MANAGED and not LIBRARY.exists() and rollback.is_dir() and not (
+            rollback.is_symlink() or rollback.is_junction()) and (rollback/READY).is_file():
+        rollback.rename(LIBRARY)
     if LIBRARY.is_symlink() or LIBRARY.is_junction() or (LIBRARY.exists() and
             (not (LIBRARY/INDEX).is_file() or not (LIBRARY/INDEX).read_bytes().startswith(BANNER.encode()+b'\n'))):
         raise DiscError('The Boomstick folder is already in use. Extract the launcher into a new folder.')
-    if len(str(ROOT)) > 135:
+    if len(str(STORAGE)) > 135:
         raise DiscError('Move the launcher to a shorter folder path, such as C:\\Games\\Evil Dead.')
-    if shutil.disk_usage(ROOT).free < 6 * 1024**3:
-        raise DiscError('Make at least 6 GB available on the launcher drive and try again.')
     hashes = json.loads((BIN/'payload.json').read_bytes())
+    # A game executable or documentation update alone needs no new import.
+    version = {'content': hashes['content']} if MANAGED else None
+    reuse = EASY_SETUP and built(version)
+    if source is None:
+        if reuse:
+            progress(100, 'Already built')
+            return
+        source = LIBRARY/'game'
+        if not (source/'Default.xbe').is_file():
+            raise WrongCopy('Choose the U.S. Xbox ISO, XISO or extracted folder to set up the game.')
+    if shutil.disk_usage(STORAGE).free < 6 * 1024**3:
+        raise DiscError('Make at least 6 GB available on the launcher drive and try again.')
     exe = DATA/'bin'/EXE
     package = DATA/'Source.zip'
     if digest(exe) != hashes['game'] or digest(package) != hashes['source']:
         raise DiscError('The launcher package is incomplete. Extract a fresh copy of the entire ZIP.')
-    with tempfile.TemporaryDirectory(prefix='import-', dir=DATA, ignore_cleanup_errors=True) as temp:
+    # RecompLauncher clears its scratch directory even after a forced cancel.
+    scratch = ROOT/'.recomplauncher-tmp'
+    parent = scratch if EASY_SETUP and scratch.is_dir() else WORK
+    with tempfile.TemporaryDirectory(prefix='import-', dir=parent, ignore_cleanup_errors=True) as temp:
         stage = Path(temp)
         with zipfile.ZipFile(package) as source_zip:
             prefix = "EvilDead-Boomstick-Source/"
             manifest = json.loads(source_zip.read(prefix + "recomp/disc.json"))
-            import_game(source, stage/'game', manifest, progress, check)
+            try:
+                import_game(source, stage/'game', manifest, progress, check)
+            except DiscError as e:
+                raise WrongCopy(str(e)) from e
+            # This release supports exactly one revision. A newly selected
+            # copy must still pass all disc checks before we reuse its data.
+            if reuse:
+                progress(100, 'Already built')
+                return
             check()
             progress(32, 'Unpacking the game tools')
             for entry in source_zip.infolist():
@@ -196,7 +244,8 @@ def install(source, log):
         ready.mkdir()
         for part in ('media', 'game'):
             (stage/part).rename(ready/part)
-        shutil.copyfile(exe, ready/EXE)
+        if not MANAGED:
+            shutil.copyfile(exe, ready/EXE)
         files = sorted(p for p in ready.rglob('*') if p.is_file())
         with (ready/INDEX).open('w', newline='\n', encoding='utf-8') as out:
             print(BANNER, file=out)
@@ -207,9 +256,14 @@ def install(source, log):
                 h = manifest.get(name.removeprefix('game/')) if name.startswith('game/') else None
                 print(name, path.stat().st_size, h or digest(path), sep='\t', file=out)
         check()
+        if MANAGED:
+            (ready/READY).write_text(json.dumps(version), encoding='utf-8')
         previous = None
         if LIBRARY.exists():
-            previous = ROOT/('Boomstick-backup-' + str(time.time_ns()))
+            previous = rollback if MANAGED else ROOT/('Boomstick-backup-' + str(time.time_ns()))
+            if MANAGED and previous.exists():
+                # Never overwrite a backup or discard files left by the player.
+                previous.rename(STORAGE/('Boomstick-backup-' + str(time.time_ns())))
             LIBRARY.rename(previous)
         try:
             ready.rename(LIBRARY)
@@ -217,6 +271,8 @@ def install(source, log):
             if previous:
                 previous.rename(LIBRARY)
             raise
+        if previous and MANAGED:
+            previous.rename(STORAGE/('Boomstick-backup-' + str(time.time_ns())))
         progress(100, 'Ready to play')
 
 
@@ -227,12 +283,14 @@ def main():
     os.environ['OPENBLAS_NUM_THREADS'] = '1'
     os.environ['PYTHONIOENCODING'] = 'utf-8'
     try:
-        with (DATA/'Setup.log').open('w', encoding='utf-8') as log:
+        with (WORK/'Setup.log').open('w', encoding='utf-8') as log:
             try:
                 if sys.argv[1:] == ['--verify']:
                     verify()
                 elif len(sys.argv) == 3 and sys.argv[1] == '--install':
                     install(Path(sys.argv[2]), log)
+                elif EASY_SETUP and MANAGED and len(sys.argv) in (2, 3):
+                    install(Path(sys.argv[2]) if len(sys.argv) == 3 else None, log)
                 else:
                     raise DiscError("Please open Evil Dead Launcher.exe.")
             except Exception:
@@ -242,17 +300,19 @@ def main():
         print('CANCELLED')
         return 2
     except DiscError as exc:
-        print('ERROR|' + str(exc))
+        prefix = 'wrong-input game ' if EASY_SETUP and isinstance(exc, WrongCopy) else 'ERROR|'
+        print(prefix + str(exc))
         return 1
     except PermissionError:
         print('ERROR|Close the game and make sure the launcher folder is writable.')
         return 1
     except Exception:
-        print('ERROR|Setup could not finish. See Data\\Setup.log for details.')
+        print('ERROR|Setup could not finish. See Setup.log for details.')
         return 1
     finally:
         CANCEL.unlink(missing_ok=True)
-    print('DONE')
+    if not EASY_SETUP:
+        print('DONE')
     return 0
 
 

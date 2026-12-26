@@ -448,6 +448,15 @@ static BOOL set_project_working_directory(void)
     char *slash;
     unsigned level;
 
+    /* The portable host starts the shipped binary in the prepared content
+     * folder. Never walk up into a different install in this mode. */
+    const wchar_t *data = _wgetenv(L"RECOMPLAUNCHER_DATA");
+    if (data && *data) {
+        wchar_t home[MAX_PATH];
+        return _snwprintf_s(home, MAX_PATH, _TRUNCATE, L"%ls\\Boomstick", data) > 0
+            && SetCurrentDirectoryW(home) && game_files_exist_in(".");
+    }
+
     length = GetModuleFileNameA(NULL, module_path, (DWORD)sizeof(module_path));
     if (!length || length >= sizeof(module_path))
         return FALSE;
@@ -524,6 +533,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     }
     settings_directory = playtest_directory;
     save_directory = playtest_utf8;
+#else
+    /* Keep the sparse Xbox partition images separate from the small player
+     * profile (RECOMP_SAVE_DIR). The kernel resolves this from Boomstick/. */
+    const wchar_t *portable_data = _wgetenv(L"RECOMPLAUNCHER_DATA");
+    if (portable_data && *portable_data)
+        save_directory = "..\\cache";
 #endif
 
     (void)hInstance;

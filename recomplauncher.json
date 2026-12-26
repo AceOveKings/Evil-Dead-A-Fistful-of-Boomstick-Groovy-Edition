@@ -1,0 +1,239 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Evil Dead: A Fistful of Boomstick - Groovy Edition",
+  "repo": "AceOveKings/Evil-Dead-A-Fistful-of-Boomstick-Groovy-Edition",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "A Fistful of Boomstick (U.S. Xbox, 5451000B)",
+      "help": "Pick your original Xbox ISO, XISO or extracted folder containing Default.xbe. Setup verifies the disc files and prepares the game offline.",
+      "formats": [
+        {"type": "file", "extensions": ["iso", "xiso"]},
+        {"type": "folder"}
+      ]
+    }
+  ],
+  "prepare": {
+    "program": ["Evil Dead Launcher.exe"],
+    "args": ["--prepare", "--game={input:game}"],
+    "label": "Preparing Boomstick from your Xbox copy",
+    "keeps_copy": true,
+    "done": [
+      "{data}/Boomstick/prepared.json",
+      "{data}/Boomstick/installation.tsv",
+      "{data}/Boomstick/game/Default.xbe"
+    ]
+  },
+  "start": {
+    "program": ["Evil Dead Launcher.exe"],
+    "args": ["--play"],
+    "opens": "game"
+  },
+  "system": {
+    "windows": {"version": "10"},
+    "minimum": {"os": "Windows 10 or 11 x64", "gpu": "Direct3D 11", "storage": "6 GB free for setup"},
+    "notes": "Requires .NET Framework 4.7.2 or later, standard Windows fonts and Media Foundation. Windows N editions need the media components."
+  },
+  "saves": ["{data}/profile"],
+  "folders": {
+    "game": [{"path": "{data}/Boomstick"}],
+    "logs": [{"path": "{data}/Boomstick"}],
+    "profile": [{"path": "{data}/profile"}]
+  },
+  "actions": [
+    {"id": "profile", "label": "Open saves and settings", "open": "profile"}
+  ],
+  "exit_codes": {
+    "20": "Run Easy Setup to prepare your U.S. Xbox copy.",
+    "21": "Check that the game folder is writable and the full Windows ZIP is installed.",
+    "22": "Close the other Evil Dead Launcher or game session and try again."
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{"path": "{data}/profile/EvilDead-Groovy.ini"}]
+    }
+  ],
+  "settings": [
+    {
+      "id": "window_mode", "label": "Window mode", "group": "Display", "defaults": {"Groovy/WindowMode": "1"},
+      "choices": [
+        {"label": "Windowed", "set": {"Groovy/WindowMode": "0"}},
+        {"label": "Borderless", "set": {"Groovy/WindowMode": "1"}},
+        {"label": "Fullscreen", "set": {"Groovy/WindowMode": "2"}}
+      ]
+    },
+    {
+      "id": "render_height", "label": "Resolution", "group": "Display", "defaults": {"Groovy/RenderHeight": "1080"},
+      "choices": [
+        {"label": "Original (4:3)", "set": {"Groovy/RenderHeight": "480"}},
+        {"label": "720p", "set": {"Groovy/RenderHeight": "720"}},
+        {"label": "1080p", "set": {"Groovy/RenderHeight": "1080"}},
+        {"label": "1440p", "set": {"Groovy/RenderHeight": "1440"}},
+        {"label": "4K", "set": {"Groovy/RenderHeight": "2160"}}
+      ]
+    },
+    {
+      "id": "frame_rate", "label": "Frame rate", "group": "Display", "defaults": {"Groovy/FrameRate": "60"},
+      "choices": [
+        {"label": "30 fps", "set": {"Groovy/FrameRate": "30"}},
+        {"label": "60 fps", "set": {"Groovy/FrameRate": "60"}},
+        {"label": "90 fps", "set": {"Groovy/FrameRate": "90"}},
+        {"label": "120 fps", "set": {"Groovy/FrameRate": "120"}},
+        {"label": "240 fps", "set": {"Groovy/FrameRate": "240"}}
+      ]
+    },
+    {
+      "id": "vsync", "label": "Vertical sync", "group": "Display", "defaults": {"Groovy/VSync": "0"},
+      "choices": [
+        {"label": "Off", "set": {"Groovy/VSync": "0"}},
+        {"label": "On", "set": {"Groovy/VSync": "1"}}
+      ]
+    },
+    {
+      "id": "fov_offset", "label": "Field of view offset", "group": "Display", "defaults": {"Groovy/FovOffset": "0"},
+      "slider": {"key": "Groovy/FovOffset", "min": -10, "max": 6, "step": 1, "format": "%d"}
+    },
+    {
+      "id": "fill_movies", "label": "Movie framing", "group": "Display", "defaults": {"Groovy/FillMovies": "0"},
+      "choices": [
+        {"label": "Fit", "set": {"Groovy/FillMovies": "0"}},
+        {"label": "Fill", "set": {"Groovy/FillMovies": "1"}}
+      ]
+    },
+    {
+      "id": "background_gameplay", "label": "When unfocused", "group": "Display", "defaults": {"Groovy/BackgroundGameplay": "1"},
+      "choices": [
+        {"label": "Pause", "set": {"Groovy/BackgroundGameplay": "0"}},
+        {"label": "Keep running", "set": {"Groovy/BackgroundGameplay": "1"}}
+      ]
+    },
+    {
+      "id": "enhanced_world_lighting", "label": "Lighting", "group": "Graphics", "defaults": {"Groovy/EnhancedWorldLighting": "1"},
+      "choices": [
+        {"label": "Original", "set": {"Groovy/EnhancedWorldLighting": "0"}},
+        {"label": "Enhanced", "set": {"Groovy/EnhancedWorldLighting": "1"}}
+      ]
+    },
+    {
+      "id": "anti_aliasing", "label": "Anti-aliasing", "group": "Graphics", "defaults": {"Groovy/AntiAliasing": "1"},
+      "choices": [
+        {"label": "Off", "set": {"Groovy/AntiAliasing": "0"}},
+        {"label": "FXAA", "set": {"Groovy/AntiAliasing": "1"}}
+      ]
+    },
+    {
+      "id": "texture_filtering", "label": "Texture filtering", "group": "Graphics", "defaults": {"Groovy/TextureFiltering": "8"},
+      "choices": [
+        {"label": "Original", "set": {"Groovy/TextureFiltering": "1"}},
+        {"label": "2x", "set": {"Groovy/TextureFiltering": "2"}},
+        {"label": "4x", "set": {"Groovy/TextureFiltering": "4"}},
+        {"label": "8x", "set": {"Groovy/TextureFiltering": "8"}},
+        {"label": "16x", "set": {"Groovy/TextureFiltering": "16"}}
+      ]
+    },
+    {
+      "id": "reflections", "label": "Reflections", "group": "Graphics", "defaults": {"Groovy/Reflections": "1"},
+      "choices": [
+        {"label": "Off", "set": {"Groovy/Reflections": "0"}},
+        {"label": "On", "set": {"Groovy/Reflections": "1"}}
+      ]
+    },
+    {
+      "id": "enhanced_art", "label": "Enhanced artwork", "group": "Graphics", "defaults": {"Groovy/EnhancedArt": "1"},
+      "choices": [
+        {"label": "Off", "set": {"Groovy/EnhancedArt": "0"}},
+        {"label": "On", "set": {"Groovy/EnhancedArt": "1"}}
+      ]
+    },
+    {
+      "id": "master_level", "label": "Game volume", "group": "Audio", "defaults": {"Groovy/MasterLevel": "255"},
+      "slider": {"key": "Groovy/MasterLevel", "min": 0, "max": 255, "step": 1, "format": "%d"}
+    },
+    {
+      "id": "mute", "label": "Mute game", "group": "Audio", "defaults": {"Groovy/Mute": "0"},
+      "choices": [
+        {"label": "Off", "set": {"Groovy/Mute": "0"}},
+        {"label": "On", "set": {"Groovy/Mute": "1"}}
+      ]
+    },
+    {
+      "id": "background_audio", "label": "Background audio", "group": "Audio", "defaults": {"Groovy/BackgroundAudio": "1"},
+      "choices": [
+        {"label": "Mute when away", "set": {"Groovy/BackgroundAudio": "0"}},
+        {"label": "Keep playing", "set": {"Groovy/BackgroundAudio": "1"}}
+      ]
+    },
+    {
+      "id": "ashley_voice", "label": "Ashley voice", "group": "Audio", "defaults": {"Groovy/AshleyVoice": "1"},
+      "choices": [
+        {"label": "Ash", "set": {"Groovy/AshleyVoice": "0"}},
+        {"label": "Ashley", "set": {"Groovy/AshleyVoice": "1"}}
+      ]
+    },
+    {
+      "id": "swap_sticks", "label": "Movement stick", "group": "Controls", "defaults": {"Groovy/SwapSticks": "0"},
+      "choices": [
+        {"label": "Left", "set": {"Groovy/SwapSticks": "0"}},
+        {"label": "Right", "set": {"Groovy/SwapSticks": "1"}}
+      ]
+    },
+    {
+      "id": "invert_camera_x", "label": "Invert camera X", "group": "Controls", "defaults": {"Groovy/InvertCameraX": "1"},
+      "choices": [
+        {"label": "Off", "set": {"Groovy/InvertCameraX": "0"}},
+        {"label": "On", "set": {"Groovy/InvertCameraX": "1"}}
+      ]
+    },
+    {
+      "id": "invert_camera_y", "label": "Invert camera Y", "group": "Controls", "defaults": {"Groovy/InvertCameraY": "1"},
+      "choices": [
+        {"label": "Off", "set": {"Groovy/InvertCameraY": "0"}},
+        {"label": "On", "set": {"Groovy/InvertCameraY": "1"}}
+      ]
+    },
+    {
+      "id": "button_prompts", "label": "Button prompts", "group": "Controls", "defaults": {"Groovy/ButtonPrompts": "0"},
+      "choices": [
+        {"label": "Auto", "set": {"Groovy/ButtonPrompts": "0"}},
+        {"label": "Xbox", "set": {"Groovy/ButtonPrompts": "1"}},
+        {"label": "PlayStation", "set": {"Groovy/ButtonPrompts": "2"}}
+      ]
+    },
+    {
+      "id": "vibration", "label": "Vibration", "group": "Controls", "defaults": {"Groovy/Vibration": "1"},
+      "choices": [
+        {"label": "Off", "set": {"Groovy/Vibration": "0"}},
+        {"label": "On", "set": {"Groovy/Vibration": "1"}}
+      ]
+    },
+    {
+      "id": "subtitle_scale", "label": "Subtitle size", "group": "Interface", "defaults": {"Groovy/SubtitleScale": "100"},
+      "choices": [
+        {"label": "75%", "set": {"Groovy/SubtitleScale": "75"}},
+        {"label": "100%", "set": {"Groovy/SubtitleScale": "100"}},
+        {"label": "125%", "set": {"Groovy/SubtitleScale": "125"}},
+        {"label": "150%", "set": {"Groovy/SubtitleScale": "150"}},
+        {"label": "175%", "set": {"Groovy/SubtitleScale": "175"}},
+        {"label": "200%", "set": {"Groovy/SubtitleScale": "200"}}
+      ]
+    },
+    {
+      "id": "mini_map", "label": "Mini map", "group": "Interface", "defaults": {"Groovy/MiniMap": "0"},
+      "choices": [
+        {"label": "Off", "set": {"Groovy/MiniMap": "0"}},
+        {"label": "On", "set": {"Groovy/MiniMap": "1"}}
+      ]
+    },
+    {
+      "id": "show_costumes", "label": "Show costumes", "group": "Interface", "defaults": {"Groovy/ShowCostumes": "1"},
+      "choices": [
+        {"label": "Off", "set": {"Groovy/ShowCostumes": "0"}},
+        {"label": "On", "set": {"Groovy/ShowCostumes": "1"}}
+      ]
+    }
+  ]
+}

@@ -517,10 +517,19 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
      * created if missing. Absolute; under Wine a DOS path (Z:\home\...) is safest. */
     {
         const char *ov = getenv("RECOMP_SAVE_DIR");
+        int n = 0;
+        if (ov && ov[0]) {
+            /* RecompLauncher passes a native Unicode environment. Preserve
+             * the existing UTF-8 override used by standalone build tools. */
+            if (getenv("RECOMPLAUNCHER_DATA")) {
+                n = (int)GetEnvironmentVariableW(L"RECOMP_SAVE_DIR", s_user_dir, MAX_PATH);
+                if (n && n < MAX_PATH) ++n;
+            } else {
+                n = MultiByteToWideChar(CP_UTF8, 0, ov, -1, s_user_dir, MAX_PATH);
+            }
+        }
         /* Room for the longest suffix the rules append (UDATA\<title id>\
          * <save>\<file>); a longer root would only truncate later. */
-        int n = (ov && ov[0])
-              ? MultiByteToWideChar(CP_UTF8, 0, ov, -1, s_user_dir, MAX_PATH) : 0;
         if (ov && ov[0] && (n == 0 || n > MAX_PATH - 96)) {
             xbox_log(XBOX_LOG_WARN, XBOX_LOG_PATH,
                      "RECOMP_SAVE_DIR %s: %s; using the default save dir",

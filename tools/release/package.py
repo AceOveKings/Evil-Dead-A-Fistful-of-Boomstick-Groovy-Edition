@@ -10,7 +10,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 BASE = "EvilDead-Boomstick"
 FIXED = """
-.gitignore .gitattributes CMakeLists.txt README.md BUILDING.md PERFORMANCE.md THIRD_PARTY.md Setup.cmd
+.gitignore .gitattributes CMakeLists.txt README.md BUILDING.md PERFORMANCE.md THIRD_PARTY.md Setup.cmd recomplauncher.json
 media/s-mart.png media/groovy-menu.png media/dearborn-map-paper.png media/achievement-groovy.wav media/page-flip-03.wav
 media/costumes/ashley-voice.akv media/costumes/jason-mask-shell.obj media/costumes/sword-slash.wav
 media/costumes/equip/ashley.wav media/costumes/equip/vortex-ashley.wav
@@ -24,7 +24,7 @@ tools/release/requirements.txt
 PATTERNS = """
 launcher/*.py launcher/*.cs launcher/*.txt launcher/*.manifest launcher/*.sha256 launcher/art/*.png
 src/*.c src/*.cpp src/*.inc src/*.h src/*.py
-tests/*.cpp tests/launcher_options.cs tests/launcher_disc.py tests/CMakeLists.txt tools/*.py tools/release/*.py tools/release/*.cmd tools/wardrobe_art/*.webp
+tests/*.cpp tests/launcher_options.cs tests/launcher_disc.py tests/launcher_recomp.py tests/CMakeLists.txt tools/*.py tools/release/*.py tools/release/*.cmd tools/wardrobe_art/*.webp
 media/costumes/*.dds assets/lake/opening-*.asf assets/lake/revival.asf
 recomp/*.edits recomp/translated.json recomp/labels.json recomp/functions.json
 recomp/identified_functions.json recomp/abi_functions.json recomp/disc.json recomp/xbe.sha256

@@ -5,6 +5,7 @@
 !/.gitattributes
 !/README.md
 !/BUILDING.md
+!/recomplauncher.json
 !/PERFORMANCE.md
 !/THIRD_PARTY.md
 !/Setup.cmd

@@ -27,7 +27,7 @@ internal sealed class Cue {
             return;
         }
         int level=track==1?1:3;
-        string folder=Path.Combine(root,@"Boomstick\game\MUSIC\Level"+level);
+        string folder=Path.Combine(RecompLauncher.Storage??root,@"Boomstick\game\MUSIC\Level"+level);
         using(var header=new BinaryReader(File.OpenRead(Path.Combine(folder,"L"+level+"_Qt_a.xmh"))))
         using(var bank=File.OpenRead(Path.Combine(folder,level==1?"L1_Fail.xmb":"L3_Bo_CS.xmb"))){
             int blocks=level==1?9:8, count=level==1?10:8, bytes=level==1?446832:414720;
