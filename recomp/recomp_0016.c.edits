@@ -1,0 +1,59 @@
+@@ 9 -0 +7 @@
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#endif
+
+extern int recomp_guest_xinput_state(void);
+extern int recomp_guest_xinput_state_at(uint32_t output_va);
+extern uint32_t recomp_guest_input_device_mask(uint32_t mask);
+@@ 1634 -1 +6 @@
+    /* The guest rounds toward zero and returns x86 integer indefinite on overflow. */
+#if defined(_M_X64) || defined(__SSE2__)
+    eax = (uint32_t)_mm_cvttss_si32(_mm_set_ss(MEMF(esp + 4)));
+#else
+    eax = (uint32_t)recomp_cvt_si32((double)MEMF(esp + 4), g_mxcsr, 1);
+#endif
+@@ 11219 -0 +6 @@
+    /* A level transition can reset the encoder while its scratch pages are
+       unavailable. The optional DSP upload needs a scatter/gather table and
+       the last three pages of scratch. Leave the encoder pending until both
+       exist; the remaining APU setup and stereo voices can still run. */
+    if (ecx && (!MEM32(0x14E490) || MEM32(0x14E4A8) < 0x3000u))
+        ecx = 0;
+@@ 20007 -0 +9 @@
+    /* Route the title's controller poll through the host XInput adapter. This
+     * also makes window keyboard events available on port 0, without changing
+     * the original USB path when no host pad/keyboard is available. */
+    if (recomp_guest_xinput_state()) {
+        eax = 0;       /* ERROR_SUCCESS */
+        esp += 12;     /* ret address and two cdecl arguments */
+        return;
+    }
+
+@@ 20298 -0 +10 @@
+    /* The game's poll stage asks its XPP device object for a second copy of
+     * the controller packet. That object is not enumerated on the host, so
+     * serve the same original Xbox state through the runtime adapter for the
+     * port-0 desktop/host-controller path. */
+    if (MEM32(esp + 4) == 1 && (recomp_guest_input_device_mask(0) & 1u)
+        && recomp_guest_xinput_state_at(MEM32(esp + 8))) {
+        eax = 0;
+        esp += 12;
+        return;
+    }
+@@ 20417 -0 +15 @@
+    /* The desktop port used by XInputGetState has no guest USB object.
+     * Complete its feedback synchronously, including motor stops on load. */
+    if (MEM32(esp + 4) == 1) {
+        extern void recomp_player_one_feedback(uint16_t left, uint16_t right);
+        uint32_t packet = MEM32(esp + 8);
+        if (packet == 0x15EF17Cu) {
+            recomp_player_one_feedback(MEM16(packet + 0x42), MEM16(packet + 0x44));
+            MEM32(packet) = 0;
+            eax = 0;
+        } else {
+            eax = 0x57u;
+        }
+        esp += 12;
+        return;
+    }

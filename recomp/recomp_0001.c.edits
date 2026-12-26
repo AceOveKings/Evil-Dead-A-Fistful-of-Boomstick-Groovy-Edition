@@ -1,0 +1,171 @@
+@@ 8 -0 +2 @@
+#include "achievements.h"
+#include "jason_arcade.h"
+@@ 9 -0 +7 @@
+#include "debug_menu.h"
+#include "wardrobe_portal.h"
+#include "frontend_settings.h"
+#include "scene_visibility.h"
+#include "story_progress.h"
+#include "boss_rush.h"
+#include "survival.h"
+@@ 2822 -0 +5 @@
+    if (recomp_jason_arcade && recomp_jason_resists_hit(MEM32(esp + 4))) {
+        g_ebp = g_seh_ebp = ebp;
+        esp += 4;
+        return;
+    }
+@@ 3557 -0 +6 @@
+    /* Several weapons issue a stagger independently of their damage event. */
+    if (recomp_jason_arcade && recomp_jason_resists_hit(MEM32(esp + 4))) {
+        g_ebp = g_seh_ebp = ebp;
+        esp += 4;
+        return;
+    }
+@@ 13560 -0 +7 @@
+    if (recomp_jason_arcade) recomp_jason_start_opening(MEM32(esp + 4));
+    /* Jason's paired thrust owns Ash's action, root movement and pose until
+       the blade is withdrawn. Pause and camera input run outside this update. */
+    if (recomp_jason_arcade && recomp_jason_player_held(MEM32(esp + 4))) {
+        esp += 4;
+        return;
+    }
+@@ 16031 -1 +1 @@
+    fp_push(survival_fire_step(ebp, MEMF(0x1628150)));
+@@ 18245 -0 +1 @@
+    if (recomp_jason_arcade) recomp_jason_constrain_step(MEM32(esp + 4));
+@@ 37673 -0 +1 @@
+    const SceneVisibility scenery_view = recomp_scene_visibility();
+@@ 37707 -1 +1 @@
+    if (TEST_Z(_fa, _fb) && (!scenery_view.additional_sectors || !recomp_nearby_scenery(&scenery_view, eax))) goto loc_00038DF9;
+@@ 37821 -1 +3 @@
+    /* The world camera supplies its focal length to both the perspective
+       matrix and CPU projection. The frontend uses separate call sites. */
+    eax = recomp_debug_world_lens(MEM32(0x1651E74), MEMF(0x15526C), MEM32(0x13C8F04));
+@@ 37828 -1 +4 @@
+    /* The first-person visitor can stand closer to a framed wall than the
+       retail near plane. Use the same near distance for native and gallery geometry. */
+    MEMF(0x1651EE0) = story_museum_active() ? 1.0f : 6.5f;
+    PUSH32(esp, MEM32(0x1651EE0));
+@@ 37830 -1 +0 @@
+@@ 37844 -0 +4 @@
+    {
+        extern void recomp_capture_stage_camera(void);
+        recomp_capture_stage_camera();
+    }
+@@ 37979 -0 +1 @@
+    const SceneVisibility actor_view = recomp_scene_visibility();
+@@ 38077 -1 +1 @@
+    if (TEST_Z(_fa, _fb) && (!actor_view.additional_sectors || !recomp_nearby_actor(&actor_view, _fa, MEM32(MEM32(eax + 0x4C) + 4) + esi))) goto loc_0003903B;
+@@ 38332 -0 +4 @@
+    if (esi == 0x157388 || (recomp_jason_arcade && esi == 0x15735C)) {
+        extern void recomp_select_ash_model(char *path);
+        recomp_select_ash_model((char *)XBOX_PTR(edx));
+    }
+@@ 38603 -0 +7 @@
+    recomp_jason_reset();
+    recomp_jason_prepare_opening();
+    if (survival_active()) survival_map();
+    if (recomp_jason_arcade) {
+        strcpy((char *)XBOX_PTR(0x163E5A0), "MAPS\\ARCBIN\\CRYSTALLAKE.BIN");
+        strcpy((char *)XBOX_PTR(0x163E620), "MAPS\\NAI\\JASON.NAI");
+    }
+@@ 38616 -0 +2 @@
+    recomp_jason_arcade = 0; /* campaign map */
+    survival_leave();
+@@ 38868 -1 +2 @@
+    if (recomp_jason_arcade) strcpy((char *)XBOX_PTR(eax), "ANM\\TEXTURES\\JASONTEX.PS2");
+    g_ebp = ebp;
+@@ 44534 -0 +1 @@
+    if (story_museum_active()) goto loc_0003B969; // Record objectives without showing the book.
+@@ 46559 -0 +1 @@
+    achievements_campaign_clear((const char *)XBOX_PTR(0x163E5A0));
+@@ 46625 -0 +7 @@
+    if (boss_rush_active()) {
+        /* The defeat animation has finished. Leave via the normal map exit,
+           bypassing the in-place campaign retry and its saved world. */
+        boss_rush_defeat();
+        ecx = 1;
+        goto loc_0003C31B;
+    }
+@@ 46830 -1 +3 @@
+    /* Use the retail frozen-world branch after the controller poll. The
+       picker and the exchange both keep rendering with a stationary camera. */
+    if (CMP_NE(_fa, _fb) || recomp_wardrobe_holds_world() || recomp_reference_holds_world() || survival_hold()) goto loc_0003C651;
+@@ 46940 -0 +11 @@
+    if (story_skipping()) {
+        /* Drain only the cinematic clock. Step through the authored events in
+           order, including the frame-20 camera handoff in the exit blend. */
+        for (unsigned tick=0; tick<64; ++tick) {
+            const unsigned state=MEM32(0x1609E20);
+            if (!state || state>4 || (state<=2 && tick>=24)) break;
+            g_ebp = g_seh_ebp = ebp;
+            PUSH32(esp, 0x0003C50Cu); RECOMP_ABI_CALL(0x0007CF10u, sub_0007CF10);
+        }
+        if (!MEM32(0x1609E20) || MEM32(0x1609E20)>4) story_skip_finished();
+    }
+@@ 49530 -0 +2 @@
+    float card_x;
+    uint32_t card_x_bits;
+@@ 49557 -0 +6 @@
+    /* Lay out each carousel slot once around its animated center. The border,
+       live render target and quantity all use the same position. */
+    card_x = MEMF(esi);
+    const float spread = recomp_frontend_aspect() * (9.f / 16.f);
+    if (spread > 1.f) card_x = .5f + (card_x - .5f) * spread;
+    memcpy(&card_x_bits, &card_x, sizeof card_x_bits);
+@@ 49595 -1 +1 @@
+    edx = card_x_bits;
+@@ 49630 -1 +1 @@
+    fp_top() = RECOMP_FP_PC(fp_top() + card_x);
+@@ 49637 -1 +1 @@
+    fp_push(card_x);
+@@ 49661 -1 +1 @@
+    edx = card_x_bits;
+@@ 49722 -1 +1 @@
+    fp_top() = RECOMP_FP_PC(card_x - fp_top());
+@@ 62215 -1 +1 @@
+    _fa = (uint32_t)(story_book_available(MEM8(0x1628D9F))) & 0xFFu; _fb = (uint32_t)(LO8(ebx)) & 0xFFu;
+@@ 64073 -0 +1 @@
+    float ammo_size;
+@@ 64248 -1 +1 @@
+    ammo_size = MEMF(esi + 0xC) * .30f;
+@@ 64250 -2 +1 @@
+    MEMF(esp) = ammo_size;
+@@ 64258 -118 +36 @@
+loc_00043C17: {
+    const float text_width = (float)fp_top();
+    fp_pop();
+    esp += 12; /* discard the font measurement arguments */
+    const uint32_t number = esp + 0x3C;
+    const uint32_t color = esp + 0x18;
+    const float center_x = MEMF(esi);
+    const float icon_width = MEMF(esi + 8);
+    const float icon_height = MEMF(esi + 0xC);
+    const float gap = icon_width * .035f;
+    /* Weapon art is edge-anchored. Express that same edge in the font's
+       TV-safe coordinates, and grow the number toward the middle. */
+    const float gutter = fmaxf(0.f, recomp_frontend_aspect() * (9.f / 16.f) - 1.f)
+                       * .5f / MEMF(0x15526C);
+    const int on_left = center_x < .5f;
+    const float x = on_left ? center_x + .5f * icon_width + gap - gutter
+                            : center_x - .5f * icon_width - gap + gutter - text_width;
+    const float y = MEMF(esi + 4) + .10f * icon_height;
+    for (int pass = 0; pass < 2; ++pass) {
+        const int shadow = pass == 0;
+        const float offset = shadow ? MEMF(0x156CA8) : 0.f;
+        esp -= 24;
+        MEM32(esp)      = 0x162952C; /* original HUD font */
+        MEM32(esp + 4)  = number;
+        MEMF(esp + 8)   = x + offset;
+        MEMF(esp + 12)  = y + offset;
+        MEMF(esp + 16)  = ammo_size;
+        MEM32(esp + 20) = shadow ? 0x16012Cu : color;
+        g_ebp = ebp;
+        g_seh_ebp = ebp;
+        PUSH32(esp, shadow ? (on_left ? 0x00043C73u : 0x00043CEAu) : 0x00043CBBu);
+        RECOMP_ABI_CALL(0x00046800u, sub_00046800);
+        esp += 24;
+    }
+    goto loc_00043E07;
+}

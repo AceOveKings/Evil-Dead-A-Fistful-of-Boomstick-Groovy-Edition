@@ -21,6 +21,10 @@ The Evil Dead Launcher is also being developed with support for Evil Dead: Regen
 
 # You'll need your own copy of the original U.S. version of the Xbox game to play.
 
+Grab the Windows x64 ZIP from [Releases](https://github.com/AceOveKings/Evil-Dead-A-Fistful-of-Boomstick-Groovy-Edition/releases/latest), extract the whole folder and open **Evil Dead Launcher.exe**. Pick your Xbox ISO, XISO or extracted folder containing `Default.xbe`. Once the import finishes, hit **Play Game**.
+
+If you want to build it yourself, see the [build instructions](BUILDING.md#developer-installation) and [third-party credits](THIRD_PARTY.md).
+
 Groovy Edition is still being worked on, and I plan to continue fixing bugs, improving compatibility, and throwing in some more surprises along the way.
 
 Thanks to everyone who's taken the time to play, report bugs, and share their ideas. It's been pretty damn cool seeing how many people still care about this game over 20 years later.

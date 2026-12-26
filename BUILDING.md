@@ -1,0 +1,76 @@
+# Evil Dead: A Fistful of Boomstick – Groovy Edition
+
+Groovy Edition is an unofficial, AI-assisted Windows x64 recompilation of the original 2003 Xbox game. Play the campaign and Arcade challenges with widescreen support, higher frame rates and remappable controls, or take on Deadite Survival and Boss Rush. You’ll need your own copy of the Xbox game.
+
+## Windows player download
+
+1. Extract the complete **EvilDead-Boomstick-Windows-x64.zip** into a new writable folder such as `C:\Games\Evil Dead`. Allow at least 6 GB free for the installation.
+2. Open **Evil Dead Launcher.exe**. Use **Select ISO** for an Xbox ISO or XISO, or **Select Folder** for an extraction with `Default.xbe`. You can also drop the ISO, XISO, executable or folder on the Boomstick tab.
+3. Choose **Play Game**. The launcher returns after the game closes. **Verify Files** checks the local install without a disc. **? → Import again** rebuilds the game and keeps a backup beside it.
+
+Player setup runs offline using bundled tools. Keep the `Data` folder beside the launcher. The game installs into `Boomstick`. Look in `Data\Setup.log` for diagnostics. Regeneration is a preview tab only. See the [quick start](launcher/PLAY.txt) for controls.
+
+Use Windows 10 or 11 x64 with .NET Framework 4.7.2 or later, Direct3D 11, Media Foundation and standard Windows fonts. Windows N editions need media playback components. See [performance settings](PERFORMANCE.md) for lower-end systems.
+
+## Launcher options
+
+Open **Options** with the gear, **O**, **Menu** on Xbox or **Options** on PlayStation. Display, graphics, game audio, controller bindings and interface settings share the game’s profile. **Save changes** applies edits to the next play session. **Cancel** discards changes. The launcher refreshes its settings when you return from the game.
+
+Under **Audio → Ashley voice**, choose **Ashley** (default) or **Ash** for the Ashley K. Williams outfit. This changes her voice only. When you reload a save, wardrobe portals stay at their usual level entrances.
+
+Widescreen displays use the original 16:9 story movies. In **Display → Movie framing**, **Fit** keeps the entire picture and **Fill** crops the edges to cover your screen. Fit also preserves the full 4:3 making-of video.
+
+The speaker icon, **M** or **X** toggles the launcher music. Its volume is independent of the game. The original launcher theme, *After Midnight*, plays from local data even before setup. Importing Boomstick adds the Dearborn and Museum ambient tracks. Music pauses while the game runs and when the launcher is minimized.
+
+The launcher and game automatically switch prompts between Xbox and PlayStation. DualShock 4, DualSense and DualSense Edge work over USB or Bluetooth. If a controller mapper hides your pad's identity, choose **Options → Controls → Button prompts** and select **PlayStation** or **Xbox**. This leaves your bindings alone.
+
+Set **Vibration** under **Options → Controls** in the launcher or **Options → Vibration** in the game. Both menus share one setting. New profiles start with vibration on. Rumble follows the active controller even if you change the button icons.
+
+Use the D-pad or left stick to navigate, **A / Cross** to select, **B / Circle** to return and **LB/RB** or **L1/R1** to switch games or settings sections. The controller file browser lets you select an ISO or an extracted folder without switching to a mouse. During story cutscenes, hold **A** or **Start** on Xbox, **Cross** or **Options** on PlayStation, or **Z** or **Enter** on the keyboard until the ring fills. Release early to cancel. See [PLAY.txt](launcher/PLAY.txt) for shortcuts and controller prompts.
+
+## Developer installation
+
+These instructions are for compiling the **source ZIP**.
+
+1. Extract to a new folder separate from your disc files. Allow 7 GB of free space.
+2. Install x64 Python 3.13 with pip, the Python launcher and Tk. Install Visual Studio 2022 or newer with the Desktop development with C++ workload, Windows SDK, CMake and Ninja.
+3. Run **Setup.cmd** and select an extracted Xbox folder containing `Default.xbe`. Developer setup uses pip to install the [pinned dependencies](tools/release/requirements.txt) in a private environment and can require internet access.
+4. Launch `build\evil_dead_recomp.exe` when setup finishes.
+
+### Supported disc
+
+The supported Xbox title ID is `5451000B`. The SHA-256 of `Default.xbe` is `b55bfe4b13db7d90264b92761248e461e2496ea0cf5c2b7f7bc717295365f889`. Setup checks all 891 original files against [the input manifest](recomp/disc.json). Use the complete, unmodified disc revision. Offline setup prepares all 26 Xbox movie variants locally, including the scene after Payne and the ending. Start or B skips the current movie. A also skips the logos and attract video. The Windows launcher accepts XDVDFS images with or without a video partition. Developer Setup.cmd expects an extracted folder. No original disc image or extracted game directory comes with the kit.
+
+### Progress and updates
+
+The default profile lives in `%LOCALAPPDATA%\xboxrecomp`. Back it up before testing or upgrading. Extract updates to a new folder and import the game there. Existing earned achievements and costumes carry over. A new profile starts with Original Ash. Wardrobe portals let you change outfits during the campaign. Finish Story Mode to unlock New Game+ and Boss Rush. Completing New Game+ unlocks Hail to the King Ash and his museum exhibit.
+
+### Troubleshooting
+
+- If import fails, check the selected game and file named by the launcher. Use a folder path shorter than 135 characters and close the game before importing.
+- For a source build, run `Setup.cmd "D:\Xbox\Boomstick"` for a noninteractive build. To check an extracted disc only, run `py -3.13 tools\release\setup_game.py --verify-disc "D:\Xbox\Boomstick"`.
+- When reporting a bug include Windows version, GPU, display settings, chapter and reproduction steps. Avoid attaching personal saves, local paths or game data.
+
+## Building and testing
+
+Setup generates 22 translation files from your local executable and the function metadata under `recomp`. It checks pristine hashes, applies the title edits, then verifies the results before writing to `src/recomp/gen`. Maintainers can use `.venv\Scripts\python tools\release\guest.py --record` after reviewing intentional edits to that generated tree. Keep `recomp/*.edits` and `recomp/translated.json` together. Generation stops on unrecognized local edits.
+
+Run the regression tests from an x64 Native Tools prompt.
+
+```bat
+cmake -S tests -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-tests --parallel 4
+ctest --test-dir build-tests --output-on-failure
+```
+
+## Packaging
+
+Use 64-bit CPython 3.13 on a Windows build machine and a new destination folder for each export.
+
+```bat
+py -3.13 tools\release\package.py out\candidate --exe build\evil_dead_recomp.exe
+```
+
+Omit `--exe` for source only. Windows packaging compiles the launcher using the Windows .NET Framework C# compiler. It builds a private runtime from the build interpreter and the pinned [wheels](launcher/wheels.sha256). Supply `--wheels D:\wheelhouse` for offline packaging. Without that argument the packager fetches its build dependencies with pip. Windows packaging runs [launcher tests](tests/launcher_options.cs) in a temporary profile and renders the [original launcher theme](launcher/score.py) locally. The exporter validates both ZIPs and writes SHA-256 checksums locally. Use a tested Release executable.
+
+Run the disc tests with `py -3.13 tests\launcher_disc.py`. Test the extracted Windows ZIP with a clean profile, an ISO import and file verification. Repeat with a second extraction and the original game folder.

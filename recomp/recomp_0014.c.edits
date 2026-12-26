@@ -1,0 +1,8 @@
+@@ 8 -0 +1 @@
+#include "ash_voice.h"
+@@ 2165 -0 +1 @@
+    recomp_ash_voice_settings(ecx);
+@@ 9761 -0 +3 @@
+    /* A broken audio list can contain a low sentinel such as 1. It is not a
+     * guest object pointer; stop draining the list instead of dereferencing it. */
+    if (ebx < 0x10000u) goto loc_0012B9F2;

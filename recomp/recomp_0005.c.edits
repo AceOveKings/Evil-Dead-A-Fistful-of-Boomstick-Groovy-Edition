@@ -1,0 +1,163 @@
+@@ 8 -0 +6 @@
+#include "story_progress.h"
+#include "frontend_settings.h"
+#include "player_controls.h"
+#include "wardrobe_portal.h"
+#include "jason_arcade.h"
+#include "platform/host_time.h"
+@@ 9 -0 +7 @@
+#include <stdio.h>
+
+/* Keep the title's TLS base reachable if guest startup clobbers its fake TIB. */
+static RECOMP_TLS uint32_t sub_000B1264_tls_fs4;
+static RECOMP_TLS uint32_t sub_000B1264_tls_index;
+static RECOMP_TLS uint32_t sub_000B1264_tls_thread;
+static RECOMP_TLS uint32_t sub_000B1264_tls_data;
+@@ 5383 -0 +1 @@
+    const uint32_t wardrobe_actor=MEM32(esp+4);
+@@ 6531 -0 +7 @@
+    /* Adjust the sampled local pose before both the skin and weapon sockets are solved. */
+    int16_t wardrobe_saved[WARDROBE_POSE_SHORTS];
+    int16_t *wardrobe_joints=NULL;
+    if (recomp_wardrobe_holds_world() && wardrobe_actor==MEM32(0x1619BDC) && MEM16(ebx+0x28)==40) {
+        int16_t *sample=(int16_t*)XBOX_PTR(MEM32(esp+0x14));
+        if (recomp_wardrobe_pose(sample,wardrobe_saved)) wardrobe_joints=sample;
+    }
+@@ 6543 -0 +1 @@
+    if (wardrobe_joints) memcpy(wardrobe_joints,wardrobe_saved,sizeof wardrobe_saved);
+@@ 11009 -0 +2 @@
+    extern uint32_t recomp_level_arena_bytes(void);
+    const uint32_t arena_size = recomp_level_arena_bytes();
+@@ 11020 -1 +1 @@
+    PUSH32(esp, arena_size);
+@@ 11046 -3 +3 @@
+    _fb = (uint32_t)(arena_size) & 0xFFFFFFFFu; _fbs = (int32_t)(int32_t)(_fb); /* add source, before the write */
+    _cf = (int)((((uint64_t)(eax) + (uint64_t)(arena_size)) >> 32) & 1);
+    eax = eax + arena_size;
+@@ 11054 -1 +1 @@
+    MEM32(0x1620C00) = arena_size;
+@@ 11059 -1 +1 @@
+    MEM32(0x1620C08) = arena_size;
+@@ 11099 -0 +18 @@
+    /* Outskirts (story and arcade) and Crystal Lake can fill the 18 MiB
+     * object pool before Guns.XMF has finished loading. Both
+     * allocators take (bytes, alignment) and reset together at level unload.
+     * Spill whole records to the persistent end of the level arena only. */
+    const int outskirts = (MEM8(0x165A08C) & 1u) ? MEM8(0x165A090) == 0 : MEM32(0x160F64) == 1;
+    if ((recomp_jason_arcade || outskirts) && MEM32(0x1620C14) == 0) {
+        const uint32_t size = MEM32(esp + 4), align = MEM32(esp + 8);
+        const uint64_t mask = (uint64_t)align - 1;
+        const uint64_t used = MEM32(0x136E840), front = MEM32(0x1620C04);
+        if (align && !(align & mask) &&
+            ((used + mask) & ~mask) + size > 0x1200000u &&
+            ((front + mask) & ~mask) + size <= MEM32(0x1620C08)) {
+            fprintf(stderr, "[%s] XMF pool %u, using arena for %u bytes (align %u)\n",
+                    recomp_jason_arcade ? "LAKE" : "OUTSKIRTS", (unsigned)used, size, align);
+            sub_00058CB0();
+            return;
+        }
+    }
+@@ 11306 -0 +1 @@
+    if (recomp_display_size().height == 480) eax &= ~1u; /* Native 4:3 HUD and movie selection. */
+@@ 12744 -0 +1 @@
+    story_label_save((char *)XBOX_PTR(MEM32(esp)));
+@@ 12840 -0 +1 @@
+    if (eax) story_manual_saved();
+@@ 16142 -0 +1 @@
+    int load_succeeded = 0;
+@@ 16328 -1 +2 @@
+    /* The loading notice has been drawn. Start the actual storage request now. */
+    PUSH32(esp, 0);
+@@ 16725 -0 +1 @@
+    load_succeeded = 1;
+@@ 16757 -1 +2 @@
+    /* A loaded scene can start immediately. Keep the save confirmation visible. */
+    PUSH32(esp, load_succeeded ? 0 : 0x3F000000);
+@@ 18956 -0 +2 @@
+    extern uint32_t recomp_guest_input_device_mask(uint32_t mask);
+    extern void recomp_guest_input_trace(uint32_t pc);
+@@ 18963 -0 +1 @@
+    recomp_guest_input_trace(0x000AEBF0u);
+@@ 18996 -0 +1 @@
+    eax = recomp_guest_input_device_mask(eax);
+@@ 19349 -0 +2 @@
+    extern uint32_t recomp_guest_input_device_mask(uint32_t mask);
+    extern void recomp_guest_input_trace(uint32_t pc);
+@@ 19356 -0 +1 @@
+    recomp_guest_input_trace(0x000AEDE0u);
+@@ 19382 -0 +14 @@
+    if (ebx == 0 && (recomp_guest_input_device_mask(0) & 1u)) {
+        /* Update port 0 directly from the host keyboard. The XPP driver has
+         * no enumerated USB object on this runtime, so its normal open path
+         * otherwise skips every state read. */
+        MEM32(esi + 0x15EF1DC) = 1;
+        ecx = esi + 0x15EF1C2;
+        PUSH32(esp, ecx);
+        PUSH32(esp, 1);
+        g_ebp = ebp;
+        g_seh_ebp = ebp;
+        PUSH32(esp, 0x000AEE84u);
+        RECOMP_ABI_CALL(0x0014F3C5u, sub_0014F3C5);
+        goto loc_000AEE84;
+    }
+@@ 19483 -0 +1 @@
+    extern void recomp_guest_input_trace(uint32_t pc);
+@@ 19490 -0 +1 @@
+    recomp_guest_input_trace(0x000AEE90u);
+@@ 19764 -0 +14 @@
+    // Player one's four packed XInput axes after the guest saved EBP and EDI.
+    // Publish both components together; retail compares each Y to the merged X.
+    if (esi == 0 && recomp_player_controls_active()) {
+        const int16_t raw[4] = {SMEM16(esp + 0x1E), SMEM16(esp + 0x20),
+                                SMEM16(esp + 0x22), SMEM16(esp + 0x24)};
+        float axes[4];
+        recomp_shape_player_sticks(raw, axes);
+        ecx = MEM32(esp + 0x2C);
+        for (unsigned axis = 0; axis < 4; ++axis) {
+            MEMF(0x15EF120 + 4*axis) = axes[axis];
+            MEMF(ecx + 0x14 + 4*axis) = axes[axis];
+        }
+        goto loc_000AF14F;
+    }
+@@ 20147 -0 +1 @@
+    extern void recomp_guest_input_trace(uint32_t pc);
+@@ 20154 -0 +1 @@
+    recomp_guest_input_trace(0x000AF2F0u);
+@@ 21114 -2 +7 @@
+    const float hold_seconds = MEMF(esp + 0x18);
+    fp_top() = RECOMP_FP_PC(fp_top() + hold_seconds);
+    MEMF(esp + 0x18) = (float)fp_top(); fp_pop();
+    /* This is a timed hold with no input or I/O serviced in its loop. Let
+     * audio and presenting run, then check the original performance counter. */
+    if (hold_seconds > 0.001f && hold_seconds < 60.0f)
+        xbox_HostSleepNs((uint64_t)(hold_seconds * 1.e9) - 500000);
+@@ 27921 -0 +29 @@
+    {
+        uint32_t _tls_index = eax;
+        uint32_t _tls_thread = MEM32(XBOX_FS_BASE + 0x28);
+        uint32_t _tls_data = _tls_thread ? MEM32(_tls_thread + 0x28) : 0;
+
+        if (ecx && _tls_data) {
+            sub_000B1264_tls_fs4 = ecx;
+            sub_000B1264_tls_index = _tls_index;
+            sub_000B1264_tls_thread = _tls_thread;
+            sub_000B1264_tls_data = _tls_data;
+        } else if (!ecx) {
+            /* This Xbox LastError helper indexes backward from fs:[4]. The
+             * runtime's fake TIB can be cleared later in startup, after valid
+             * TLS has already been used. Recover from the current KTHREAD
+             * first, then from this host thread's last valid guest TLS block. */
+            if (_tls_data) {
+                ecx = _tls_data - _tls_index * 4u;
+            } else if (sub_000B1264_tls_fs4 &&
+                       sub_000B1264_tls_index == _tls_index &&
+                       sub_000B1264_tls_data) {
+                ecx = sub_000B1264_tls_fs4;
+                MEM32(XBOX_FS_BASE + 4) = ecx;
+                if (sub_000B1264_tls_thread)
+                    MEM32(XBOX_FS_BASE + 0x28) = sub_000B1264_tls_thread;
+                MEM32(sub_000B1264_tls_thread + 0x28) =
+                    sub_000B1264_tls_data;
+            }
+        }
+    }

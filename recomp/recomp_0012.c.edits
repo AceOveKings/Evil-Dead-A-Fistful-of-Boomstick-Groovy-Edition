@@ -1,0 +1,25 @@
+@@ 7382 -1 +5 @@
+    if (TEST_NZ(_fa, _fb)) {
+        extern void xbox_Nv2aWaitPfbFlush(void);
+        xbox_Nv2aWaitPfbFlush();
+        goto loc_000E6E20;
+    }
+@@ 7885 -1 +16 @@
+    /* BlockOnTime's event can miss the final fence release during a level
+     * change. Recheck the same wrap-safe predicate used at entry. Keep
+     * waiting on the event while the GPU still owns this submission. */
+    {
+        const uint32_t device = esi - 0x196C;
+        const uint32_t submitted = MEM32(device + 0x2C);
+        const uint32_t completed = MEM32(MEM32(device + 0x30));
+        const uint32_t requested = MEM32(esp + 0x14);
+        if (submitted - requested >= submitted - completed) {
+            eax = 0;
+            goto loc_000E710B;
+        }
+    }
+    PUSH32(esp, 0xFFFFFFFFu);
+    PUSH32(esp, (uint32_t)-10000); /* relative 1 ms in 100 ns units */
+    { uint32_t timeout = esp; PUSH32(esp, timeout); }
+@@ 7893 -0 +1 @@
+    esp += 8;

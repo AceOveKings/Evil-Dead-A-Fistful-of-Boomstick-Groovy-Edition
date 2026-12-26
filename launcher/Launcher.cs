@@ -1,0 +1,608 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+using System.Collections.Generic;
+using System.Reflection;
+
+[assembly: AssemblyTitle("Evil Dead Launcher")]
+[assembly: AssemblyDescription("Offline launcher for A Fistful of Boomstick")]
+[assembly: AssemblyVersion("1.0.0.3")]
+
+namespace EvilDead {
+internal sealed class Launcher : Form {
+    internal enum Hit { None, Boomstick, Regeneration, Help, Minimize, Maximize, Close, Primary, Secondary, Cancel, Dismiss, Reimport, Options, Sound }
+    readonly string root=AppDomain.CurrentDomain.BaseDirectory;
+    Bitmap backdrop;
+    int backdropPage=-1;
+    readonly Music music;
+    Settings settings;
+    Options options;
+    GameBrowser browser;
+    bool padActive;
+    bool optionCapture,musicError,started;
+    readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer();
+    readonly string data, home;
+    internal bool regen, ready, busy, help, drag, cancel, repair;
+    internal string status="", error="";
+    string stage="", signal="";
+    int percent;
+    bool quitting;
+    Viewport view;
+    Hit hover, pressed, selection;
+    bool keys;
+    Process game;
+    [STAThread]
+    static void Main() {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        bool first;
+        using(var mutex=new Mutex(true,@"Local\EvilDeadBoomstickLauncher1",out first)){
+            if(!first){
+                IntPtr w=FindWindow(null,"Evil Dead Launcher");
+                if(w!=IntPtr.Zero){if(IsIconic(w))ShowWindow(w,9);SetForegroundWindow(w);}
+                return;
+            }
+            Application.Run(new Launcher());
+        }
+    }
+
+    internal Launcher(){
+        data=Path.Combine(root,"Data");home=Path.Combine(root,"Boomstick");
+        Text="Evil Dead Launcher"; Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        AutoScaleMode=AutoScaleMode.None;
+        FormBorderStyle=FormBorderStyle.None;
+        BackColor=Color.FromArgb(10,10,12);
+        StartPosition=FormStartPosition.Manual;
+        DoubleBuffered=true; ResizeRedraw=true; KeyPreview=true; AllowDrop=true;
+        Rectangle screen=Screen.FromPoint(Cursor.Position).WorkingArea;
+        float scale;
+        using(var g=Graphics.FromHwnd(IntPtr.Zero))
+            scale=Math.Min(Math.Min((screen.Width-24f)/Art.W,(screen.Height-24f)/Art.H),Math.Max(1,g.DpiX/96f));
+        ClientSize=new Size((int)Math.Round(Art.W*scale),(int)Math.Round(Art.H*scale));
+        Location=new Point(screen.X+(screen.Width-Width)/2,screen.Y+(screen.Height-Height)/2);
+        view=new Viewport(ClientSize);
+        ClientSizeChanged+=(s,e)=>{
+            if(ClientSize.Width>0 && ClientSize.Height>0)view=new Viewport(ClientSize);
+        };
+        CheckInstalled();
+        music=new Music(root);
+        settings=new Settings(ready);
+        timer.Interval=48;timer.Tick+=(s,e)=>Poll();
+        Shown+=(s,e)=>{started=true;timer.Start();PreviewMusic();};
+        Resize+=(s,e)=>{if(started)PreviewMusic();};
+        FormClosed+=(s,e)=>{
+            started=false;
+            timer.Dispose();music.Dispose();
+            if(game!=null)game.Dispose();
+        };
+    }
+
+    protected override void Dispose(bool disposing){
+        if(disposing && backdrop!=null){backdrop.Dispose();backdrop=null;}
+        base.Dispose(disposing);
+    }
+
+    void ToggleMaximize(){
+        if(WindowState==FormWindowState.Maximized){
+            WindowState=FormWindowState.Normal;
+        }else{
+            // Borderless windows otherwise cover the taskbar. Windows expects
+            // maximized bounds relative to the current monitor's origin.
+            var screen=Screen.FromHandle(Handle);
+            var area=screen.WorkingArea;
+            area.Offset(-screen.Bounds.X,-screen.Bounds.Y);
+            MaximizedBounds=area;
+            WindowState=FormWindowState.Maximized;
+        }
+        Invalidate();
+    }
+
+    protected override void WndProc(ref Message m){
+        const int WM_NCHITTEST=0x84, WM_NCLBUTTONDBLCLK=0xA3, HTCAPTION=2, HTCLIENT=1;
+        if(m.Msg==WM_NCLBUTTONDBLCLK && m.WParam==(IntPtr)HTCAPTION){
+            ToggleMaximize();
+            return;
+        }
+        base.WndProc(ref m);
+        // Let Windows drag the unused parts of the title bar. Tabs and buttons
+        // remain client controls, including while the Options page is open.
+        if(m.Msg==WM_NCHITTEST && m.Result==(IntPtr)HTCLIENT && view.Scale>0 &&
+           !help && !drag && browser==null && !Capture){
+            int xy=unchecked((int)m.LParam.ToInt64());
+            Point pt=Local(PointToClient(new Point((short)xy,(short)(xy>>16))));
+            if(pt.Y<view.Frame.Top+Art.HeaderHeight && At(pt)==Hit.None)
+                m.Result=(IntPtr)HTCAPTION;
+        }
+    }
+
+    bool MusicOn {get{return settings.Music.Value==1 && settings.Volume.Value>0;}}
+    void PreviewMusic(){
+        if(!started)return;
+        if(game!=null || WindowState==FormWindowState.Minimized){music.Stop();return;}
+        music.Set(settings.Track.Value, MusicOn?settings.Volume.Value:0);
+    }
+    void ReadProfile(){
+        settings=new Settings(ready);
+        PreviewMusic();
+    }
+    void Sound(){
+        if(settings.Volume.Value==0){
+            settings.Volume.Value=settings.Volume.Default;
+            settings.Music.Value=1;
+        }else settings.Music.Step(1);
+        PreviewMusic();
+        if(options==null && !settings.Commit())status="Could not save the launcher volume";
+        Invalidate();
+    }
+    void EndOptions(bool apply){
+        if(apply && !settings.Commit()){
+            options.Error="Could not save settings. Check that the profile folder is writable.";
+            Invalidate();return;
+        }
+        options=null;optionCapture=false;
+        ReadProfile();ClearFocus();Invalidate();
+    }
+    internal void CheckInstalled(){
+        ready=false;repair=false;
+        string marker=Path.Combine(home,"installation.tsv");
+        if(!File.Exists(marker))return;
+        try {
+            int count=0;
+            using(var f=File.OpenText(marker)){
+                if(f.ReadLine()!="Boomstick offline v1")throw new InvalidDataException();
+                string s;
+                while((s=f.ReadLine())!=null){
+                    var c=s.Split('\t');
+                    string path=Path.GetFullPath(Path.Combine(home,c[0]));
+                    if(c.Length!=3 || !path.StartsWith(home+"\\",StringComparison.OrdinalIgnoreCase)
+                       || new FileInfo(path).Length!=long.Parse(c[1])) throw new InvalidDataException();
+                    ++count;
+                }
+            }
+            if(count<891 || !File.Exists(GameExe) || !File.Exists(Path.Combine(home,@"game\Default.xbe")))
+                throw new InvalidDataException();
+            ready=true;
+            PadArt.Load(home);
+        } catch(Exception){
+            repair=true;error="Game files are missing or incomplete. Import your disc again to repair them.";
+        }
+    }
+
+    string GameExe {get {return Path.Combine(home,"evil_dead_recomp.exe");}}
+    bool playable {get{return ready && !repair;}}
+    internal Rectangle Box(Hit h){
+        int right=view.Frame.Right, top=view.Frame.Top+18;
+        switch(h){
+            case Hit.Boomstick:case Hit.Regeneration:
+                var tab=Art.TabRect(h==Hit.Boomstick?0:1);
+                tab.Offset(view.Frame.Location);
+                return tab;
+            case Hit.Minimize:return new Rectangle(right-151,top,45,46);
+            case Hit.Maximize:return new Rectangle(right-106,top,45,46);
+            case Hit.Close:return new Rectangle(right-61,top,45,46);
+            case Hit.Help:return new Rectangle(right-205,top,42,46);
+            case Hit.Options:return new Rectangle(right-367,top,117,46);
+            case Hit.Sound:return new Rectangle(right-250,top,45,46);
+            case Hit.Primary:return new Rectangle(61,489,201,56);
+            case Hit.Secondary:return new Rectangle(278,489,205,56);
+            case Hit.Cancel:return new Rectangle(61,546,134,43);
+            case Hit.Dismiss:return new Rectangle(676,485,151,45);
+            case Hit.Reimport:return new Rectangle(291,485,190,45);
+            default:return Rectangle.Empty;
+        }
+    }
+    IEnumerable<Hit> Actions(){
+        if(help){
+            yield return Hit.Dismiss;
+            if(ready&&!regen)yield return Hit.Reimport;
+            yield break;
+        }
+        if(options==null && !regen){
+            if(!busy) {yield return Hit.Primary;yield return Hit.Secondary;}
+            else if(!cancel)yield return Hit.Cancel;
+        }
+        if(options==null && !busy){
+            yield return Hit.Boomstick;
+            yield return Hit.Regeneration;
+            yield return Hit.Options;yield return Hit.Help;
+        }
+        yield return Hit.Sound;
+        yield return Hit.Minimize;yield return Hit.Maximize;yield return Hit.Close;
+    }
+    Hit At(Point p){
+        if(drag)return Hit.None;
+        foreach(Hit h in Actions())if(Box(h).Contains(p))return h;
+        return Hit.None;
+    }
+    Point Local(Point p){return view.Local(p);}
+    bool Hot(Hit h){return (hover==h&&!keys) || Focus(h);}
+    bool Focus(Hit h){return keys && selection==h;}
+    void Button(Graphics g,Hit h,string text,string symbol,bool primary){
+        var r=Box(h);
+        if(pressed==h)r.Offset(0,1);
+        Art.Action(g,r,text,symbol,primary,Hot(h),Focus(h));
+    }
+    protected override void OnPaint(PaintEventArgs e){
+        var g=e.Graphics;
+        Art.Quality(g);
+        Draw(g);
+    }
+    internal void Draw(Graphics g){
+        PadArt.Select(settings.Prompts.Value,controllerKind);
+        int page=options!=null?2:regen?1:0;
+        if(backdrop==null || backdropPage!=page || backdrop.Size!=view.Pixels){
+            if(backdrop!=null)backdrop.Dispose();
+            backdrop=Art.Background(view,regen,options!=null);
+            backdropPage=page;
+        }
+        g.DrawImageUnscaled(backdrop,0,0);
+        view.Apply(g);
+        Art.Chrome(g,Box(Hit.Sound),MusicOn?"music":"mute",Hot(Hit.Sound));
+        Art.Chrome(g,Box(Hit.Minimize),"minus",Hot(Hit.Minimize));
+        Art.Chrome(g,Box(Hit.Maximize),WindowState==FormWindowState.Maximized?"restore":"maximize",Hot(Hit.Maximize));
+        Art.Chrome(g,Box(Hit.Close),"exit",Hot(Hit.Close));
+        if(options!=null){
+            options.Draw(g,musicError,padActive);
+            return;
+        }
+        foreach(var h in new[]{Hit.Boomstick,Hit.Regeneration}){
+            if(Hot(h) && !busy){
+                var r=Box(h);
+                Art.Fill(g,Color.FromArgb(18,Color.White),r.X,r.Y,r.Width,r.Height);
+                Art.Line(g,Art.Paper,1,r.X,r.Bottom-1,r.Right,r.Bottom-1);
+            }
+        }
+        if(!busy){
+            Art.OptionsButton(g,Box(Hit.Options),Hot(Hit.Options));
+            Art.Chrome(g,Box(Hit.Help),"help",Hot(Hit.Help));
+        }
+        if(regen){
+            Art.Status(g,"Evil Dead Regeneration",false);
+        }else if(busy){
+            Art.Text(g,cancel?"Stopping setup…":stage,59,438,382,42,18,Art.Paper,true);
+            Art.Text(g,percent+"%",429,438,60,42,17,Art.Paper,true,true);
+            Art.Fill(g,Art.RGB(0x494445),61,496,422,6);
+            Art.Fill(g,Art.Accent,61,496,422*percent/100f,6);
+            if(!cancel)Button(g,Hit.Cancel,"Cancel","",false);
+            Art.Status(g,"Please leave the launcher open while setup runs.",false);
+        }else{
+            string sub=playable?"Your copy is installed and ready to play.":"Choose your Xbox disc image or extracted game folder.";
+            if(error!="")sub=error;
+            Art.Text(g,sub,59,411,453,68,16,error!=""?Art.RGB(0xffb599):Art.RGB(0xe3dfd7),false);
+            Button(g,Hit.Primary,playable?"Play Game":"Select ISO",playable?"play":"iso",true);
+            Button(g,Hit.Secondary,playable?"Verify Files":"Select Folder",playable?"check":"folder",false);
+            if(!playable)Art.Text(g,"Or drop your ISO or folder here",59,555,459,38,14,Art.Dim);
+            Art.Status(g,status!=""?status:(playable?"Installed":"Game files required"),playable);
+        }
+        if(padActive && browser==null && !help && !drag){
+            if(busy){
+                PadArt.Hint(g,821,664,PadButton.B,"Cancel");
+                PadArt.Hint(g,939,664,PadButton.X,"Music");
+            }else {
+                PadArt.Hint(g,429,664,PadButton.LB,"");PadArt.Hint(g,470,664,PadButton.RB,"Game");
+                PadArt.Hint(g,588,664,PadButton.A,"Select");PadArt.Hint(g,685,664,PadButton.X,"Music");
+                PadArt.Hint(g,785,664,PadButton.Y,"Help");PadArt.Hint(g,889,664,PadButton.Start,"Options");
+            }
+        }else Art.Version(g);
+        if(browser!=null)browser.Draw(g);
+        if(help||drag){
+            Art.Panel(g,drag);
+            if(!drag){
+                Button(g,Hit.Dismiss,"Got it","",true);
+                if(ready&&!regen)Button(g,Hit.Reimport,"Import again","back",false);
+            }
+        }
+    }
+
+    internal void ActivateHit(Hit h){
+        if(browser!=null || drag || (help && h!=Hit.Dismiss && h!=Hit.Reimport))return;
+        if(options!=null && h!=Hit.Sound && h!=Hit.Minimize && h!=Hit.Maximize && h!=Hit.Close)return;
+        if(h==Hit.Maximize){
+            hover=pressed=Hit.None;Cursor=Cursors.Default;
+            ToggleMaximize();return;
+        }
+        ClearFocus();
+        switch(h){
+        case Hit.Minimize:WindowState=FormWindowState.Minimized;break;
+        case Hit.Close:Close();break;
+        case Hit.Cancel:Stop();break;
+        case Hit.Sound:Sound();return;
+        default:
+            if(busy)return;
+            switch(h){
+            case Hit.Options:
+                ReadProfile();
+                options=new Options(settings,PreviewMusic,EndOptions);
+                break;
+            case Hit.Help:help=true;break;
+            case Hit.Reimport:help=false;repair=true;error="";status="Select your original files to replace the installation.";break;
+            case Hit.Dismiss:help=false;break;
+            case Hit.Regeneration:regen=true;break;
+            case Hit.Boomstick:regen=false;break;
+            case Hit.Primary:
+                if(!regen){if(playable)Play();else Choose(false);}
+                break;
+            case Hit.Secondary:
+                if(!regen){if(playable)Run(null);else Choose(true);}
+                break;
+            }
+            break;
+        }
+        Invalidate();
+    }
+    void ClearFocus(){
+        hover=pressed=selection=Hit.None;keys=false;Cursor=Cursors.Default;
+    }
+    void Choose(bool folder){
+        if(padActive){
+            browser=new GameBrowser(folder,delegate(string path){
+                browser=null;ClearFocus();
+                if(path!=null)Run(path);
+                else FocusPad();
+                Invalidate();
+            });
+        }else if(folder) {
+            string path=Folder.Choose(this);
+            if(!String.IsNullOrEmpty(path))Run(path);
+        } else {
+            using(var pick=new OpenFileDialog()){
+                pick.Title="Select A Fistful of Boomstick for Xbox";
+                pick.Filter="Xbox disc image (*.iso, *.xiso)|*.iso;*.xiso|Xbox executable (Default.xbe)|Default.xbe";
+                pick.CheckFileExists=true;pick.RestoreDirectory=true;
+                if(pick.ShowDialog(this)==DialogResult.OK)Run(pick.FileName);
+            }
+        }
+    }
+    void Play(){
+        if(game!=null)return;
+        CheckInstalled();
+        if(!playable)return;
+        try {
+            var info=new ProcessStartInfo(GameExe){WorkingDirectory=home,UseShellExecute=false};
+            music.Stop();
+            game=Process.Start(info);
+            Hide();
+        }catch(Exception){PreviewMusic();error="Could not start the game. Check your files or try importing again.";}
+    }
+    static string Quote(string path){
+        // Windows command line argument quoting for a root directory such as D:\.
+        return "\""+path+new string('\\',path.Length-path.TrimEnd('\\').Length)+"\"";
+    }
+    void Later(Action action){
+        if(!IsDisposed && IsHandleCreated)BeginInvoke(action);
+    }
+    internal void Run(string input){
+        if(busy||regen||game!=null||options!=null)return;
+        busy=true;cancel=false;error=status="";percent=0;
+        stage=input==null?"Checking installed files":"Checking the game disc";
+        string exe=Path.Combine(data,@"Runtime\python.exe");
+        string script=Path.Combine(data,@"Runtime\offline.py");
+        Invalidate();
+        ThreadPool.QueueUserWorkItem(delegate {
+            int result=1;string message="";
+            try{
+                var info=new ProcessStartInfo(exe){
+                    Arguments="-I -B -u -X utf8 "+Quote(script)+(input==null?" --verify":" --install "+Quote(input)),
+                    WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,
+                    RedirectStandardOutput=true,StandardOutputEncoding=Encoding.UTF8
+                };
+                info.EnvironmentVariables.Remove("PYTHONHOME");info.EnvironmentVariables.Remove("PYTHONPATH");
+                using(var p=Process.Start(info)){
+                    string flag=Path.Combine(data,"cancel-"+p.Id);
+                    Later(delegate{signal=flag;if(cancel)Stop();});
+                    string line;
+                    while((line=p.StandardOutput.ReadLine())!=null){
+                        var parts=line.Split(new[]{'|'},3);
+                        if(parts.Length==3 && parts[0]=="STEP"){
+                            int value;
+                            if(Int32.TryParse(parts[1],out value))
+                                Later(delegate{percent=Math.Min(100,Math.Max(0,value));stage=parts[2];Invalidate();});
+                        }else if(line.StartsWith("ERROR|"))message=line.Substring(6);
+                    }
+                    p.WaitForExit();result=p.ExitCode;
+                }
+            }catch(Exception){message="Extract the entire launcher ZIP to a writable folder before running setup.";}
+            Later(delegate{
+                signal="";busy=cancel=false;ClearFocus();CheckInstalled();
+                if(result==2)status="Cancelled";
+                else if(result!=0){
+                    error=message==""?"Setup failed. Check Data\\Setup.log and the extracted launcher files.":message;
+                    if(input==null)repair=true;
+                    status="Setup needs attention";
+                }else if(ready)status=input==null?"All files verified":"Installed";
+                else error="Installation incomplete. Please try again.";
+                Invalidate();
+                if(quitting)Close();
+                else {ReadProfile();if(padActive)FocusPad();}
+            });
+        });
+    }
+    void Stop(){
+        if(!busy)return;
+        cancel=true;Invalidate();
+        if(signal!="")try{File.WriteAllText(signal,"cancel");}catch(Exception){cancel=false;}
+    }
+    protected override void OnFormClosing(FormClosingEventArgs e){
+        if(busy && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;quitting=true;Stop();}
+        base.OnFormClosing(e);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e){
+        Point pt=Local(e.Location);
+        padActive=false;
+        if(browser!=null){
+            Cursor=browser.Move(pt)?Cursors.Hand:Cursors.Default;
+            Invalidate();base.OnMouseMove(e);return;
+        }
+        Hit next=At(pt);
+        if(options!=null){
+            hover=next;
+            Cursor=options.Move(pt)||next!=Hit.None?Cursors.Hand:Cursors.Default;
+            Invalidate();base.OnMouseMove(e);return;
+        }
+        if(next!=hover||keys){hover=next; keys=false; Cursor=hover==Hit.None?Cursors.Default:Cursors.Hand;Invalidate();}
+        base.OnMouseMove(e);
+    }
+    protected override void OnMouseLeave(EventArgs e){
+        hover=Hit.None;if(options!=null&&!optionCapture)options.ClearPointer();
+        Invalidate();base.OnMouseLeave(e);
+    }
+    protected override void OnMouseDown(MouseEventArgs e){
+        if(e.Button!=MouseButtons.Left)return;
+        Point pt=Local(e.Location);
+        padActive=false;
+        if(browser!=null){browser.Down(pt);Capture=true;return;}
+        if(options!=null && pt.Y>=view.Frame.Top+Art.HeaderHeight){
+            optionCapture=true;Capture=true;options.Down(pt);Invalidate();return;
+        }
+        pressed=At(pt);keys=false;
+        Capture=true;Invalidate();
+    }
+    protected override void OnMouseUp(MouseEventArgs e){
+        if(e.Button!=MouseButtons.Left)return;
+        if(browser!=null){Capture=false;browser.Release(Local(e.Location));Invalidate();return;}
+        if(optionCapture && options!=null){
+            optionCapture=false;Capture=false;options.Up(Local(e.Location));Invalidate();return;
+        }
+        Capture=false;
+        var key=pressed;pressed=Hit.None;Invalidate();
+        if(key!=Hit.None && key==At(Local(e.Location)))ActivateHit(key);
+    }
+    protected override void OnMouseWheel(MouseEventArgs e){
+        if(browser!=null){browser.Key(e.Delta>0?Keys.Up:Keys.Down);Invalidate();}
+        base.OnMouseWheel(e);
+    }
+    protected override void OnMouseCaptureChanged(EventArgs e){
+        if(!Capture && optionCapture){optionCapture=false;if(options!=null)options.ClearPointer();}
+        base.OnMouseCaptureChanged(e);
+    }
+    protected override void OnDragEnter(DragEventArgs e){
+        if(!busy && !help && !regen && options==null && browser==null && game==null && e.Data.GetDataPresent(DataFormats.FileDrop)){
+            string[] names=(string[])e.Data.GetData(DataFormats.FileDrop);
+            if(names.Length==1 && (Directory.Exists(names[0]) || File.Exists(names[0]))){
+                e.Effect=DragDropEffects.Copy;drag=true;Invalidate();
+            }
+        }
+    }
+    protected override void OnDragLeave(EventArgs e){drag=false;Invalidate();}
+    protected override void OnDragDrop(DragEventArgs e){
+        bool use=drag;drag=false;ClearFocus();Invalidate();
+        if(use)Run(((string[])e.Data.GetData(DataFormats.FileDrop))[0]);
+    }
+    Hit First(){foreach(var h in Actions())return h;return Hit.None;}
+    void Back(){
+        if(help)ActivateHit(Hit.Dismiss);
+        else if(busy)Stop();
+        else if(regen)ActivateHit(Hit.Boomstick);
+        else if(ready && repair){repair=false;CheckInstalled();status=error="";Invalidate();}
+        else { ClearFocus();Invalidate(); }
+    }
+    void Next(int move){
+        var choices=new List<Hit>(Actions());
+        int index=keys?choices.IndexOf(selection):-1;
+        selection=choices[(index<0?(move<0?choices.Count-1:0):(index+move+choices.Count)%choices.Count)];
+        hover=Hit.None;keys=true;Invalidate();
+    }
+    protected override bool ProcessCmdKey(ref Message m,Keys k){
+        padActive=false;
+        if(k==(Keys.Alt|Keys.F4))return base.ProcessCmdKey(ref m,k);
+        if(k==(Keys.Alt|Keys.Enter)){ActivateHit(Hit.Maximize);return true;}
+        if(browser!=null){browser.Key(k);Invalidate();return true;}
+        if(k==Keys.M && !drag && !help){Sound();return true;}
+        if(options!=null){
+            options.Key(k);Invalidate();return true;
+        }
+        switch(k){
+            case Keys.O:ActivateHit(Hit.Options);return true;
+            case Keys.Tab:case Keys.Right:case Keys.Down:Next(1);return true;
+            case Keys.Shift|Keys.Tab:case Keys.Up:case Keys.Left:Next(-1);return true;
+            case Keys.Enter:case Keys.Space:
+                if(keys || (!busy && (!regen || help))) ActivateHit(keys?selection:First());return true;
+            case Keys.Escape:Back();return true;
+            case Keys.F1:ActivateHit(Hit.Help);return true;
+            case Keys.Control|Keys.Tab:ActivateHit(regen?Hit.Boomstick:Hit.Regeneration);return true;
+        }
+        return base.ProcessCmdKey(ref m,k);
+    }
+    [DllImport("user32.dll")]static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindow(string cls,string title);
+    [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int n);
+    int controllerKind,prev=-1,held;
+    void FocusPad(){
+        padActive=true;hover=Hit.None;
+        if(options!=null)options.PadFocus();
+        else if(browser==null && !keys && !busy){
+            selection=help?Hit.Dismiss:regen?Hit.Regeneration:Hit.Primary;keys=true;
+        }
+    }
+    void Poll(){
+        if(music.Failed!=musicError){musicError=music.Failed;Invalidate();}
+        if(game!=null){
+            if(!game.HasExited)return;
+            if(game.ExitCode!=0)error="The game closed unexpectedly. Verify your files before trying again.";
+            game.Dispose();game=null;prev=-1;Show();ReadProfile();Activate();Invalidate();return;
+        }
+        if(!ContainsFocus||!Enabled||drag||Capture){prev=-1;return;}
+        Controller.Pad pad;
+        int kind=Controller.Poll(out pad);
+        if(kind!=controllerKind){controllerKind=kind;Invalidate();}
+        if(kind==0){
+            prev=-1;
+            if(padActive){padActive=false;ClearFocus();Invalidate();}
+            return;
+        }
+        int mask=pad.Buttons;
+        int x=pad.X,y=pad.Y;
+        if(Math.Abs(x)>Math.Abs(y)){
+            if(x>17500)mask|=8;if(x< -17500)mask|=4;
+        }else{
+            if(y>17500)mask|=1;if(y< -17500)mask|=2;
+        }
+        PadInput(mask);
+    }
+    // Process one logical XInput sample. Held input cannot cross a focus change.
+    internal void PadInput(int mask){
+        int fresh=mask&~prev;
+        int direction=mask&15;
+        if(prev<0){
+            held=0;
+            if(!keys && !padActive && mask==0){FocusPad();Invalidate();}
+        }else if(direction==0 || (prev&15)!=direction)held=0;
+        else if((mask&~15)==0 && ++held>=8 && held%2==0 &&
+                (browser!=null || (direction&3)!=0 || (options!=null && options.CanRepeat)))fresh=direction;
+        prev=mask;
+        if(fresh==0)return;
+        FocusPad();
+        Keys key=Keys.None;
+        if((fresh&0x100)!=0)key=Keys.PageUp;
+        else if((fresh&0x200)!=0)key=Keys.PageDown;
+        else if((fresh&0x2000)!=0)key=Keys.Escape;
+        else if((fresh&0x1000)!=0)key=Keys.Enter;
+        else if((fresh&0x10)!=0)key=Keys.Control|Keys.Enter;
+        else if((fresh&0x8000)!=0)key=Keys.Y;
+        else if((fresh&1)!=0)key=Keys.Up;
+        else if((fresh&2)!=0)key=Keys.Down;
+        else if((fresh&4)!=0)key=Keys.Left;
+        else if((fresh&8)!=0)key=Keys.Right;
+        if(browser!=null)browser.Key(key);
+        else if((fresh&0x4000)!=0 && !help)Sound();
+        else if(options!=null)options.Key(key);
+        else if(key==(Keys.Control|Keys.Enter))ActivateHit(Hit.Options);
+        else if(key==Keys.Y)ActivateHit(help?Hit.Dismiss:Hit.Help);
+        else if(key==Keys.PageUp)ActivateHit(Hit.Boomstick);
+        else if(key==Keys.PageDown)ActivateHit(Hit.Regeneration);
+        else if(key==Keys.Escape)Back();
+        else if(key==Keys.Enter && keys)ActivateHit(selection);
+        else if(key==Keys.Left||key==Keys.Up)Next(-1);
+        else if(key==Keys.Right||key==Keys.Down)Next(1);
+        if(!IsDisposed){FocusPad();Invalidate();}
+    }
+}
+}

@@ -1,0 +1,283 @@
+@@ 8 -0 +9 @@
+#include "story_progress.h"
+#include "boss_rush.h"
+#include "survival.h"
+#include "frontend_settings.h"
+#include "achievements.h"
+#include "../../debug_menu.h"
+#include "cheat_codes.h"
+#include "player_controls.h"
+#include "../../jason_arcade.h"
+@@ 9 -0 +2 @@
+
+static void player_damage(int *contact);
+@@ 2795 -1 +1 @@
+    _fa = (uint32_t)(MEM8(0x163D224) | recomp_debug_cheats()) & 0xFFu; _fb = (uint32_t)(4) & 0xFFu;
+@@ 2856 -0 +38 @@
+    if ((int16_t)eax < 0) {
+        const unsigned source=MEM32(esp+0x1C), attack=MEM32(esp+0x30);
+        const unsigned mask=recomp_debug_cheats(), player=MEM32(0x1619BDC);
+        int hit=-(int)(int16_t)eax;
+        if (survival_active()) hit=survival_strike(esi,source,attack,hit);
+        /* Only real hostile hits. Leave damage immunity, friends, objects,
+         * scripted phases and the normal death/score path to the game. */
+        if ((mask & (CHEAT_LETHAL|CHEAT_RIPCORD|CHEAT_BLOOD)) && player && esi!=player &&
+            (source==player || attack==17 || attack==19 || attack==33)) {
+            unsigned team=MEM8(MEM32(esp+0x18)+0x1E3);
+            if (team==3 || team==7 || (recomp_jason_arcade && esi==recomp_jason_actor())) {
+                hit=cheat_player_hit(mask,attack,hit,(int16_t)edi);
+                if ((mask&CHEAT_BLOOD) && hit>0 && (int16_t)edi>0) {
+                    /* The retail directional wound effect also scores blood
+                     * in Arcade. Keep the bonus spray entirely cosmetic. */
+                    uint32_t a=eax,c=ecx,d=edx,flags=g_eflags;
+                    uint16_t spilled=MEM16(0x165A0A8);
+                    PUSH32(esp,0u); PUSH32(esp,player+0xC8); PUSH32(esp,0x3F19999Au);
+                    esp-=12;
+                    MEMF(esp)=MEMF(esi+0x98);
+                    MEMF(esp+4)=MEMF(esi+0x9C)+7.55f;
+                    MEMF(esp+8)=MEMF(esi+0xA0);
+                    PUSH32(esp,0x3Bu); PUSH32(esp,0x0002D29Du);
+                    RECOMP_ABI_CALL(0x0008D5E0u,sub_0008D5E0);
+                    esp+=28;
+                    MEM16(0x165A0A8)=spilled;
+                    eax=a;ecx=c;edx=d;g_eflags=flags;
+                }
+            }
+        }
+        eax=(uint32_t)-hit;
+    }
+    if (recomp_jason_arcade && (int16_t)eax < 0) {
+        int requested = -(int)(int16_t)eax;
+        int damage = recomp_jason_damage(esi, MEM32(esp + 0x1C), requested, MEM32(esp + 0x30));
+        if (!damage) goto loc_0005C72F;
+        if (damage != requested) eax = (uint32_t)-damage;
+    }
+@@ 3059 -0 +3 @@
+    /* Health and scoring have already been updated on this nonlethal path. */
+    if (recomp_jason_arcade && recomp_jason_weapon_hit(esi, MEM32(esp + 0x1C),
+            MEM32(esp + 0x30))) goto loc_0005C72F;
+@@ 6539 -1 +4 @@
+    /* Damage is already applied. Only ordinary enemies can be bounced
+       back to the airborne key by a second blast. */
+    if (!recomp_jason_arcade || esi != recomp_jason_actor())
+        MEM16(esi + 0x18) = 6;
+@@ 24887 -0 +2 @@
+    /* Held victims normally skip the NPC tick until the stock get-up ends. */
+    if (recomp_jason_arcade) recomp_jason_impale_step(esi);
+@@ 25056 -0 +15 @@
+    if (recomp_jason_arcade) {
+        unsigned damage = 0;
+        if (recomp_jason_tick(esi, edi, &damage)) {
+            g_ebp = g_seh_ebp = ebp;
+            if (damage) {
+                int contact = 0;
+                PUSH32(esp, damage);
+                PUSH32(esp, 0x000660F3u);
+                player_damage(&contact);
+                esp += 4;
+                if (contact) recomp_jason_hit_reaction(esi, eax != 0);
+            }
+            goto loc_00066124;
+        }
+    }
+@@ 30578 -1 +4 @@
+    /* Normal Arcade waits until only ten actor slots remain. In endless
+       play run the same native corpse cleanup once the room has more
+       than twelve bodies. The native pass still honors script locks. */
+    if (CMP_G(_fas, _fbs) && !(MEM32(0x161A434)>12 && survival_active())) goto loc_00066B9D; /* jg: greater (signed >) */
+@@ 39002 -0 +4 @@
+    if (recomp_jason_arcade) {
+        recomp_jason_place_on_ice(edi, esi);
+        goto loc_00069FC5;
+    }
+@@ 40972 -0 +2 @@
+    if (survival_reading()) goto loc_0006AAE3;
+    if (survival_active()) survival_advance(eax);
+@@ 47455 -1 +1 @@
+    MEM16(0x161AE14) = survival_active() ? survival_mission() : LO16(ecx);
+@@ 49641 -1 +1 @@
+    eax = boss_rush_active() ? 0 : MEM32(0x161A78); /* Skip the story starter grant in Boss Rush. */
+@@ 49661 -0 +1 @@
+    if (story_duplicate_weapon(LO16(eax), MEM16(esi + MEM32(esp + 0x1C) + 2))) goto loc_0006DEE8;
+@@ 49872 -1 +1 @@
+    eax = boss_rush_active() ? 0 : MEM32(0x161A78); /* Skip the story starter grant in Boss Rush. */
+@@ 49889 -1 +1 @@
+    eax = boss_rush_active() ? 0 : MEM32(0x161A78); /* Skip the story starter grant in Boss Rush. */
+@@ 50024 -0 +1 @@
+    story_weapon_removed(eax);
+@@ 51135 -0 +3 @@
+    /* Campaign boss intros scatter Ash's magic. Keep the remaining charge
+       across the rush instead. Casting still consumes it normally. */
+    if (boss_rush_active()) goto loc_0006E778;
+@@ 51350 -0 +1 @@
+    story_weapon_removed(eax);
+@@ 51357 -1 +1 @@
+    MEM32(0x16040A8) = story_equipment_slot(4);
+@@ 59487 -1 +1 @@
+    _fa = (uint32_t)(MEM8(0x163D224) | recomp_debug_cheats()) & 0xFFu; _fb = (uint32_t)(4) & 0xFFu;
+@@ 66863 -0 +24 @@
+    if (eax>=AIM_LEFT && eax<=AIM_NEAR && esi && esi<=64) {
+        // The retail query has already checked allegiance, health, line of
+        // sight and reach. Never interpret a prop or scripted point as an actor.
+        AimTarget available[64];
+        const AimTarget current={MEM32(ecx+0x48),MEMF(ecx+0x54),MEMF(ecx+0x5C)};
+        unsigned count=0;
+        int retained=0;
+        for (unsigned i=0;i<esi;++i) {
+            const uint32_t row=0x1619D40+12*i, actor=MEM32(row);
+            if (MEM32(row+8)!=1 || !actor) continue;
+            if (actor==current.actor) {retained=1; continue;}
+            available[count].actor=actor;
+            available[count].x=MEMF(actor+0x98);
+            available[count++].z=MEMF(actor+0xA0);
+        }
+        const float ex=MEMF(0x1651DA0), ez=MEMF(0x1651DA8);
+        uint32_t chosen=recomp_aim_neighbor(eax,ex,ez,MEMF(0x1651DB8)-ex,MEMF(0x1651DC0)-ez,
+                                           current,available,count);
+        if (chosen || retained) {
+            edi=chosen ? chosen : current.actor;
+            edx=1;
+            goto loc_000759AC; /* native lock setter, camera and reticle */
+        }
+    }
+@@ 67071 -0 +1 @@
+    int free_walk = 0;
+@@ 67570 -0 +3 @@
+    // Ordinary idle, walk, run, start and stop animations on the player actor.
+    free_walk = esi == MEM32(0x1619BDC) && recomp_ground_gait(MEM32(esi + 8)) &&
+                recomp_player_controls_active();
+@@ 67574 -1 +1 @@
+    g_fp_cmp = RECOMP_FCMP(fp_top(), free_walk ? 0.0016f : MEMF(0x156B88)); g_fp_cc = RECOMP_FCMP_CC(g_fp_cmp); fp_pop(); /* fcomp dword ptr [0x156b88] */
+@@ 67713 -0 +1 @@
+    if (free_walk) goto loc_00075FE6; /* the native antiparallel nudge is unnecessary */
+@@ 68207 -0 +7 @@
+    if (free_walk) {
+        ecx = esi + 0xC8;
+        recomp_ground_steer(&MEMF(ecx), &MEMF(esi + 0xD0), MEMF(0x16DC7C), MEMF(0x16DC84),
+                            MEMF(esp + 0x30), MEMF(esi + 0x100), MEMF(0x1628150),
+                            &MEMF(esi + 0xA4), &MEMF(esi + 0xAC));
+        goto player_heading_ready;
+    }
+@@ 68224 -0 +10 @@
+player_heading_ready: ;
+    /* Scale the intended ground velocity before the retail collision
+       solver. Keep the base gait, acceleration and knockback unchanged. */
+    if ((MEM8(0x165A08C)&1) || (recomp_debug_cheats()&CHEAT_SPEED)) {
+        const float scale=survival_move_scale();
+        if (scale!=1.f) {
+            MEMF(esi+0xA4)*=scale;
+            MEMF(esi+0xAC)*=scale;
+        }
+    }
+@@ 68528 -1 +1 @@
+    SET_LO8(eax, story_book_available(MEM8(0x1628D9F)));
+@@ 68741 -1 +1 @@
+    SET_LO8(eax, story_book_available(MEM8(0x1628D9F)));
+@@ 68940 -0 +15 @@
+    {
+        const uint32_t state=MEM32(0x1619BD8);
+        const uint32_t kind=MEM32(state+0x44);
+        const int locked=(MEM32(0x1604108)&0x4000000) && !(MEM32(0x1604100)&0x4000000) &&
+            (kind==1 || kind==2) && MEM32(state+0x48) && !MEM32(0x16041D8) &&
+            recomp_player_controls_active();
+        const unsigned flick=recomp_aim_flick(MEMF(0x160411C),MEMF(0x1604120),locked);
+        if (flick) {
+            ebx=0x4000000;
+            PUSH32(esp,flick);
+            goto loc_0007684F;
+        }
+        // Supersede the retail digital stick edge only for an actor lock.
+        if (locked) { ebx=0x4000000; goto loc_00076858; }
+    }
+@@ 69118 -1 +1 @@
+    SET_LO8(eax, story_book_available(MEM8(0x1628D9F)));
+@@ 69740 -1 +1 @@
+    SET_LO8(eax, story_book_available(MEM8(0x1628D9F)));
+@@ 70880 -1 +1 @@
+    SET_LO8(eax, story_book_available(MEM8(0x1628D9F)));
+@@ 71093 -1 +1 @@
+    SET_LO8(eax, story_book_available(MEM8(0x1628D9F)));
+@@ 71292 -0 +15 @@
+    {
+        const uint32_t state=MEM32(0x1619BD8);
+        const uint32_t kind=MEM32(state+0x44);
+        const int locked=(MEM32(0x1604108)&0x4000000) && !(MEM32(0x1604100)&0x4000000) &&
+            (kind==1 || kind==2) && MEM32(state+0x48) && !MEM32(0x16041D8) &&
+            recomp_player_controls_active();
+        const unsigned flick=recomp_aim_flick(MEMF(0x160411C),MEMF(0x1604120),locked);
+        if (flick) {
+            ebx=0x4000000;
+            PUSH32(esp,flick);
+            goto loc_0007684F;
+        }
+        // Supersede the retail digital stick edge only for an actor lock.
+        if (locked) { ebx=0x4000000; goto loc_00076858; }
+    }
+@@ 71470 -1 +1 @@
+    SET_LO8(eax, story_book_available(MEM8(0x1628D9F)));
+@@ 72092 -1 +1 @@
+    SET_LO8(eax, story_book_available(MEM8(0x1628D9F)));
+@@ 74194 -0 +1 @@
+    if (story_museum_active()) recomp_museum_stride(esi);
+@@ 75115 -0 +6 @@
+    player_damage(NULL);
+}
+
+static void player_damage(int *contact)
+{
+    int invincible = 0;
+@@ 75159 -1 +1 @@
+    _fa = (uint32_t)(MEM8(0x163D224) | recomp_debug_cheats()) & 0xFFu; _fb = (uint32_t)(4) & 0xFFu;
+@@ 75162 -1 +2 @@
+    invincible = TEST_NZ(_fa, _fb);
+    if (invincible && !contact) goto loc_00078395;
+@@ 75182 -0 +4 @@
+    /* A valid contact can still play its animation with god mode enabled. */
+    if (contact) *contact = 1;
+    if (invincible) goto loc_00078395;
+    if (SMEM16(esp + 4) > 0) achievements_player_hurt();
+@@ 75188 -1 +1 @@
+    SET_LO16(ecx, (uint16_t)(survival_active() ? survival_damage(SMEM16(esp + 4)) : boss_rush_damage(SMEM16(esp + 4))));
+@@ 77141 -1 +1 @@
+    MEM32(0x163C6F4) = recomp_vibration_preference(ecx);
+@@ 78011 -0 +1 @@
+    story_pack_plus((void *)XBOX_PTR(ebp),esi);
+@@ 80171 -0 +1 @@
+    story_unpack_plus((const void *)XBOX_PTR(ebx));
+@@ 80377 -0 +1 @@
+    story_world_restored();
+@@ 85842 -0 +4 @@
+    /* The retail script advances to a cue here, even for a silent beat. */
+    { extern void dialogue_audio_end_cue(void); dialogue_audio_end_cue(); }
+    /* The silent-cue branch still performs the original scripted actions. */
+    if (story_skipping()) goto loc_0007CA49;
+@@ 85959 -0 +2 @@
+    /* The game's text table returned the actual VO event name for this cue. */
+    { extern void dialogue_audio_begin_cue(uint32_t); dialogue_audio_begin_cue(eax); }
+@@ 86441 -1 +2 @@
+    /* Both letterbox strips share this color. Sprite alpha is in 1/128 units. */
+    MEM32(esp + 0x1C) = 128;
+@@ 86641 -1 +1 @@
+    PUSH32(esp, 0x0007CD58u); RECOMP_ABI_CALL(0x00040A70u, recomp_draw_dialogue_subtitle);
+@@ 87646 -0 +19 @@
+    if (story_skipping() && MEM32(0x1609E20)==2) {
+        /* Consume each authored cue through the original scene sequencer, so
+           trigger callbacks, actor handoffs and mission changes still run. */
+        const uint32_t line=MEM32(0x1609FB4);
+        if (line) {
+            const uint32_t old_eax=eax, old_ecx=ecx, old_edx=edx;
+            g_ebp=g_seh_ebp=ebp;
+            PUSH32(esp,line); PUSH32(esp,0); sub_000CC530(); esp+=4;
+            if (eax) {
+                PUSH32(esp,100); PUSH32(esp,line); PUSH32(esp,0); sub_000CC1C0(); esp+=8;
+            }
+            MEM32(0x1609FB4)=0;
+            eax=old_eax; ecx=old_ecx; edx=old_edx;
+        }
+        edx=2;
+        if (MEM32(0x1609F20)<15) MEM32(0x1609F20)=15;
+        MEM32(esp+8)=1;
+        goto loc_0007D2EA;
+    }
+@@ 96146 -1 +1 @@
+    SET_LO8(eax, story_book_available(MEM8(0x1628D9F)));

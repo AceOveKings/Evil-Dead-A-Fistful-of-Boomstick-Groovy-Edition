@@ -1,0 +1,1636 @@
+@@ 8 -0 +1 @@
+#include "jason_arcade.h"
+@@ 9 -0 +797 @@
+#include <stdio.h>
+#include <string.h>
+#include "debug_menu.h"
+#include "cheat_codes.h"
+#include "wardrobe_portal.h"
+#include "frontend_settings.h"
+#include "remap_icons.h"
+#include "pad_caption.h"
+#include "story_progress.h"
+#include "boss_rush.h"
+#include "survival.h"
+
+RECOMP_TLS int recomp_auditioning_ash_quip;
+
+/* Each 32-byte retail echo belongs to the row which emitted it. Keeping that
+ * association lets its type follow the old row back to its resting size. */
+static uint32_t selection_echo_row[120];
+static unsigned main_groovy_row, main_quit_row, extras_achievements_row, extras_museum_row;
+enum { title_none, title_manual_slots, title_start_story, title_start_survival };
+static int title_action;
+static int settings_page, settings_parent, pause_child;
+static int page_count(void);
+static int remap_focused, returning_to_presets, remap_icons_drawn, native_footer_state = -1;
+static void set_preset_focus(int on_remap);
+static unsigned original_preset;
+static char preset_actions[8][24];
+enum { preset_remap_slot = 19, settings_caption_slot = 30, settings_note_slot = 31 };
+
+/* Transition 2 fades in the row objects that the retail frontend already
+ * built. The title, controller and custom settings pages can accept input then. */
+static int frontend_input_ready(uint32_t transition)
+{
+    float x, y;
+    int clicked = recomp_frontend_click(&x, &y);
+    unsigned screen = MEM32(0x1634B44);
+    int custom = settings_page && (int)screen == settings_parent;
+    if ((!custom && screen != 8 && screen != 0xC && screen != 0x1D && screen != 0x20) || (MEM8(0x1634BF8) & 1) ||
+        (transition != 0 && transition != 2)) return 0;
+    if (clicked) {
+        /* Match the title-safe area, baseline and aspect correction of the native text. */
+        const float fontAspect = recomp_frontend_widescreen() ? .75f : 1.f;
+        unsigned count = custom ? (unsigned)page_count() : screen == 0xC ? 4 :
+                         screen == 0x1D ? extras_achievements_row + 2 + (extras_museum_row != 0) :
+                         screen == 0x20 ? 5 : main_quit_row + 1;
+        for (unsigned i = 0; i < count; ++i) {
+            const uint32_t row = 0x1633FE8 + 0x84 * i;
+            if (!MEM32(row + 0x74) || MEM8(row + 0x80) == 8) continue;
+            const float size = MEMF(row + 0x0C);
+            const float centerY = .05f + .9f * MEMF(row + 4) - .32f * size;
+            const float halfWidth = .45f * size * MEMF(row + 0x6C) * fontAspect;
+            if (fabsf(y - centerY) > .023f) continue;
+            const int binding_pair = settings_page == SETTINGS_BINDINGS && x >= .12f && x <= .87f;
+            if (!binding_pair && fabsf(x - MEMF(row)) > halfWidth + .009f) continue;
+            if (!custom && screen == 0xC) {
+                if (i == 3) {
+                    set_preset_focus(1);
+                    MEM32(0x1604100) |= 0x40;
+                } else {
+                    const unsigned current = MEM8(0x1604125);
+                    set_preset_focus(0);
+                    if (current != i) MEM32(0x1604100) |= (current + 1) % 3 == i ? 0x2000 : 0x8000;
+                    else MEM32(0x1604100) |= 0x40;
+                }
+                break;
+            }
+            MEM8(0x1634C02) = (uint8_t)i;
+            MEM32(0x1634B40) = row;
+            MEM32(0x1604100) |= 0x40;  /* The same confirm edge as the A button. */
+            break;
+        }
+    }
+    return 1;
+}
+
+static void position_selection_echo(uint32_t slot, uint32_t x_dest, uint32_t y_dest)
+{
+    /* The original adds the random launch velocity once per retail tick.
+       Reconstruct that path from age so the drift is the same at 30 and 60 fps. */
+    const float ticks = MEMF(slot * 4 + 0x1635408) / MEMF(0x157798);
+    MEMF(x_dest) = MEMF(slot * 8 + 0x1634FD0) + ticks * MEMF(slot * 8 + 0x1634C10);
+    const float rise = ticks * MEMF(slot * 8 + 0x1634C14);
+    MEMF(y_dest) = MEMF(slot * 8 + 0x1634FD4) + fmaxf(-.017f, rise);
+}
+
+static unsigned selection_echo_alpha(unsigned fade, int selected)
+{
+    /* One imprint is emitted per frame. Scale the ink per copy so faster
+       presentation does not make the overlapping letters brighter. */
+    const float tick = fminf(1.f, fmaxf(0.f, MEMF(0x1628150)));
+    return (unsigned)(fade * tick * (selected ? 1.45f : .6f) + .5f);
+}
+
+/* The frontend copies this slash-separated list into its own row buffers. */
+static const char pause_rows[] = "*/Options/Map/Groovy Menu/Extras/Quit";
+static const char survival_rows[] = "*/Options/Map/Groovy Menu/Extras/End Survival";
+enum { pause_rows_bytes = (sizeof(survival_rows) + 3) & ~3, pause_options = 0, pause_map = 1, pause_groovy = 2, pause_extras = 3, pause_quit = 4 };
+/* The frontend stores selectable rows starting at text object 0x10. */
+enum { pause_caption_slot = 0x10 + pause_quit + 1, pause_caption = 0x16337A8 + 0x84 * pause_caption_slot };
+
+static void extend_frontend_rows(const char *suffix, size_t bytes, size_t prefix, const char *insert)
+{
+    uint32_t saved = esp;
+    const char *list = (const char *)XBOX_PTR(MEM32(saved + 8));
+    const size_t len = strlen(list), extra = strlen(insert);
+    esp -= 20 + (uint32_t)((len + extra + bytes + 3) & ~3u);
+    memcpy((void *)XBOX_PTR(esp), (const void *)XBOX_PTR(saved), 20);
+    MEM32(esp + 8) = esp + 20;
+    char *out = (char *)XBOX_PTR(esp + 20);
+    memcpy(out,list,prefix);
+    memcpy(out+prefix,insert,extra);
+    memcpy(out+prefix+extra,list+prefix,len-prefix);
+    memcpy(out+len+extra,suffix,bytes);
+    sub_0004FF10();
+    esp = saved + 4;
+}
+
+static void append_frontend_rows(const char *suffix, size_t bytes)
+{
+    extend_frontend_rows(suffix,bytes,0,"");
+}
+
+enum { main_continue_row=2, main_chapters_row=3, main_plus_row=4 };
+static unsigned main_plus;
+static void native_caption(unsigned slot,const char *text,float y,float scale);
+static void build_main_rows(void)
+{
+    static const char added_rows[] = "/Groovy Menu/Quit";
+    const char *list = (const char *)XBOX_PTR(MEM32(esp + 8));
+    size_t insert=strlen(list);
+    unsigned rows=0;
+    for (const char *c=list; *c; ++c) {
+        if (*c!='/' && *c!='\\') continue;
+        if (rows==main_chapters_row) insert=(size_t)(c-list);
+        ++rows;
+    }
+    main_plus=story_plus_available();
+    main_groovy_row=rows+1+main_plus;
+    main_quit_row=main_groovy_row+1;
+    if (main_plus) {
+        /* The native parser has only eight 60-byte label buffers. Use the
+           next text object directly without overwriting the page title. */
+        extend_frontend_rows("/Groovy Menu",sizeof("/Groovy Menu"),insert,"/Chapter Select/New Game+");
+        const float last=MEMF(0x1633FEC + 0x84*7);
+        native_caption(0x10+main_quit_row,"Quit",2*last-MEMF(0x1633FEC+0x84*6),.034f);
+    } else extend_frontend_rows(added_rows,sizeof(added_rows),insert,"/Chapter Select");
+    /* Leave room below the logo for the enlarged, selected New Game label. */
+    for (unsigned i=0; i<=main_quit_row; ++i)
+        MEMF(0x1633FEC + 0x84*i) += .058f;
+}
+
+/* The added pages use the same text objects, cursor, sounds and transitions as
+ * retail Options. All frontend state below belongs to the guest game thread. */
+static int displayed_window_mode = -1;
+enum { visible_settings_rows = 8 };
+static unsigned first_setting_row, binding_to_edit;
+static int groovy_origin_page, groovy_resume, resume_requested;
+static unsigned groovy_origin_row;
+static const char *page_notice;
+
+/* Crystal Lake also needs its local data. Boss Rush only needs a clear.
+ * Keep the row count and indices paired even without the optional map. */
+static unsigned rush_row, survival_row, arcade_rows=6, returning_to_bonus;
+static void append_bonus_arenas(char *list)
+{
+    arcade_rows=6;
+    rush_row=0;
+    if (recomp_jason_available()) {
+        strcat(list,"/Crystal Lake - Jason");
+        ++arcade_rows;
+    }
+    if (story_plus_available()) {
+        rush_row=arcade_rows++;
+        strcat(list,"/Boss Rush");
+    }
+    survival_row=arcade_rows++;
+    if (survival_row<8) strcat(list,"/Deadite Survival Mode");
+}
+
+static unsigned settings_total(void)
+{
+    switch (settings_page) {
+    case SETTINGS_CHAPTERS: return story_chapter_count();
+    case SETTINGS_CONTINUE: return story_recovery_count()+1;
+    case SETTINGS_BOSS_RUSH: case SETTINGS_RUSH_RESULTS:
+    case SETTINGS_END_SURVIVAL: case SETTINGS_NEW_PLUS: return 2;
+    case SETTINGS_SURVIVAL: return survival_count();
+    case SETTINGS_SURVIVAL_RESULTS: return 3;
+    case SETTINGS_DISPLAY: return DISPLAY_ROWS;
+    case SETTINGS_GROOVY: return GROOVY_ROWS;
+    case SETTINGS_TELEPORT: return recomp_teleport_count();
+    case SETTINGS_APPEARANCE: return APPEARANCE_ROWS;
+    case SETTINGS_REMAP: return REMAP_ROWS;
+    case SETTINGS_BINDINGS: case SETTINGS_ASSIGN: return CONTROLLER_BUTTONS;
+    default: return 5;
+    }
+}
+
+static int page_count(void)
+{
+    const unsigned n = settings_total();
+    return n > visible_settings_rows ? visible_settings_rows : (int)n;
+}
+
+static unsigned setting_at(int section, unsigned slot)
+{
+    return section == SETTINGS_AUDIO ? slot : first_setting_row + slot;
+}
+
+static void settings_open(int page, unsigned selected)
+{
+    settings_page = page;
+    settings_parent = MEM32(0x1634B44);
+    first_setting_row = selected < visible_settings_rows ? 0 : selected + 1 - visible_settings_rows;
+    // On return from results, keep a row free below the cursor while
+    // more stages remain. Native navigation stops at the last visible row.
+    if (page==SETTINGS_SURVIVAL && selected+1<survival_count() &&
+        selected-first_setting_row==visible_settings_rows-1) ++first_setting_row;
+    page_notice = NULL;
+    MEM8(0x1634C02) = (uint8_t)(selected - first_setting_row);
+    MEM32(0x1634BF8) = (MEM32(0x1634BF8) & ~0x100020u) | 1;
+}
+
+static void open_groovy(int shortcut)
+{
+    groovy_origin_page = settings_page;
+    groovy_origin_row = first_setting_row + MEM8(0x1634C02);
+    groovy_resume = shortcut == MENU_PAUSE_GROOVY;
+    settings_open(SETTINGS_GROOVY, 0);
+}
+
+static void leave_settings(unsigned row)
+{
+    settings_page = 0;
+    first_setting_row = 0;
+    MEM8(0x1634C02) = (uint8_t)row;
+    MEM32(0x1634BF8) = (MEM32(0x1634BF8) & ~0x100000u) | 0x21;
+}
+
+static void close_groovy(void)
+{
+    if (groovy_origin_page) settings_open(groovy_origin_page, groovy_origin_row);
+    else {
+        if (settings_parent == 0xC) returning_to_presets = 1;
+        leave_settings(groovy_origin_row);
+    }
+    resume_requested = groovy_resume;
+    groovy_resume = 0;
+}
+
+static void settings_back(void)
+{
+    switch (settings_page) {
+    case SETTINGS_CHAPTERS: leave_settings(main_chapters_row); return;
+    case SETTINGS_CONTINUE: leave_settings(main_continue_row); return;
+    case SETTINGS_BOSS_RUSH:
+        returning_to_bonus=rush_row;
+        leave_settings(rush_row); return;
+    case SETTINGS_SURVIVAL:
+    case SETTINGS_SURVIVAL_RESULTS:
+        if (settings_parent==0x17) returning_to_bonus=survival_row;
+        leave_settings(settings_parent==0x17 ? survival_row : 1); return;
+    case SETTINGS_END_SURVIVAL: leave_settings(pause_quit); return;
+    case SETTINGS_RUSH_RESULTS: leave_settings(1); return;
+    case SETTINGS_NEW_PLUS: leave_settings(main_plus_row); return;
+    case SETTINGS_GROOVY: close_groovy(); return;
+    case SETTINGS_TELEPORT: case SETTINGS_APPEARANCE:
+        settings_open(SETTINGS_GROOVY, settings_page - GROOVY_FIRST); return;
+    case SETTINGS_ASSIGN: settings_open(SETTINGS_BINDINGS,binding_to_edit); return;
+    case SETTINGS_BINDINGS: settings_open(SETTINGS_REMAP,REMAP_BUTTONS); return;
+    case SETTINGS_REMAP:
+        returning_to_presets = 1;
+        remap_focused = 1;
+        leave_settings(0);
+        return;
+    case SETTINGS_DISPLAY:
+        if (settings_parent == 0x20) { settings_open(SETTINGS_PAUSE,4); return; }
+        break;
+    }
+    leave_settings(settings_parent == 9 ? (MEM32(0x16379B8) ? 4 : 3) : 0);
+}
+
+static uint32_t float_arg(float value)
+{
+    uint32_t bits;
+    memcpy(&bits,&value,sizeof(bits));
+    return bits;
+}
+
+/* Type zero copies the string into the guest object, just like the A/B/C labels. */
+static void native_text(unsigned slot, const char *text, float x, float y, float scale, int align)
+{
+    const uint32_t saved = esp;
+    esp -= 64;
+    const uint32_t label = esp;
+    snprintf((char *)XBOX_PTR(label),60,"%s",text);
+    PUSH32(esp,align); PUSH32(esp,float_arg(scale)); PUSH32(esp,float_arg(y));
+    PUSH32(esp,float_arg(x)); PUSH32(esp,label); PUSH32(esp,slot); PUSH32(esp,0);
+    sub_0004F860();
+    esp = saved;
+}
+
+static void native_caption(unsigned slot, const char *text, float y, float scale)
+{
+    native_text(slot,text,.5f,y,scale,0);
+}
+
+static void play_frontend_sound(uint32_t event)
+{
+    const uint32_t a = eax, c = ecx, d = edx, flags = g_eflags;
+    const uint32_t saved = esp;
+    esp -= 4;
+    const uint32_t sound_handle = esp;
+    PUSH32(esp,sound_handle); PUSH32(esp,0); PUSH32(esp,event);
+    PUSH32(esp,MEM32(0x1657728)); PUSH32(esp,0);
+    sub_000169B0();
+    esp = saved;
+    eax = a; ecx = c; edx = d; g_eflags = flags;
+}
+
+static void update_native_footer(unsigned screen)
+{
+    const int preset_page = screen == 0xC && !settings_page;
+    const int pause = screen == 0x20 && !settings_page;
+    const int extras = screen == 0x1D && !settings_page;
+    if (!preset_page && !pause && !extras && settings_page < SETTINGS_GROOVY) return;
+    // Cheat Codes overlays Extras. Drain input cues on the guest thread,
+    // even when the footer hasn't changed, using the normal effects mixer.
+    if (extras) {
+        switch (recomp_take_code_sound()) {
+        case CODE_CURSOR:   play_frontend_sound(0x157F94); break; // FRONT_MOVE_CURSOR
+        case CODE_LETTER:   play_frontend_sound(0x157F5C); break; // FRONT_SLIDE
+        case CODE_ACCEPT:   play_frontend_sound(0x157F80); break; // FRONT_ACTIVATE
+        case CODE_ACTIVATE: play_frontend_sound(0x157FD8); break; // FRONT_START_GAME chime
+        case CODE_BACK:     play_frontend_sound(0x157F68); break; // FRONT_BACK
+        default: break;
+        }
+    }
+    const int pad = recomp_controller_prompts();
+    const int state = pad + (preset_page ? 2 + 2*remap_focused : pause ? 6 : extras ? 8 : 0);
+    if (state == native_footer_state) return;
+    native_footer_state = state;
+    const uint32_t a = eax, c = ecx, d = edx, flags = g_eflags;
+    const char *hint = pad ? "Press [ to select or { to go back" : "\016 Select    \017 Back";
+    if (pause || extras) {
+        native_text(3,pad ? "\x17 Choose" : extras ? "" : "\005\006 Choose",.95f,.89f,.0275f,2);
+        if (extras && !pad) hint="\005\006 Choose    \016 Select    \017 Back";
+        if (pause) hint=pad ? "[ Select    \x15 Resume" : "\001 Select    \016 Resume";
+    }
+    if (preset_page) {
+        const char *direction = pad ? (remap_focused ? "Press up to return to presets" : "Left or right changes preset. Down selects Remap.")
+                                    : (remap_focused ? "\005 Presets" : "\007\010 Preset    \006 Remap");
+        native_text(3,direction,.95f,.89f,.0275f,2);
+        if (remap_focused) hint = pad ? "Press [ to remap or { to cancel" : "\016 Remap    \017 Cancel";
+        else hint = pad ? "Press [ to confirm changes or { to cancel" : "\016 Confirm    \017 Cancel";
+    }
+    native_text(4,hint,.95f,.93f,.0275f,2);
+    eax = a; ecx = c; edx = d; g_eflags = flags;
+}
+
+static void set_preset_focus(int on_remap)
+{
+    const uint32_t preset = 0x1633FE8 + MEM8(0x1604125) * 0x84;
+    const uint32_t remap = 0x16337A8 + preset_remap_slot * 0x84;
+    remap_focused = on_remap;
+    /* The selector makes its current letter transparent and draws it with the
+       selection effect. Give it its own ink while Remap owns that effect. */
+    MEM32(preset+0x1C) = 0x7F;
+    MEMF(preset+0x0C) = on_remap ? .075f : .10f;
+    MEMF(remap+0x0C) = on_remap ? .055f : .041f;
+    MEM32(0x1634B40) = on_remap ? remap : preset;
+}
+
+static void move_preset_focus(void)
+{
+    /* Moving between two rows on the same page is a cursor step. Starting a
+       page transition here used to discard confirm while the rows faded. */
+    set_preset_focus(!remap_focused);
+    play_frontend_sound(0x157F94);
+}
+
+static void read_preset_actions(void)
+{
+    /* The native diagram has already resolved its localized action strings
+       for A/B/C. Show the same actions alongside the logical inputs in Remap. */
+    static const unsigned diagram_slots[] = {12,10,14,8,27,25,20,23};
+    for (unsigned i=0; i<8; ++i) {
+        const uint32_t object = 0x16337A8 + diagram_slots[i]*0x84;
+        const uint32_t text = MEM32(object+0x30);
+        preset_actions[i][0] = 0;
+        if (MEM32(object+0x74) && MEM8(object+0x80)==12 && text)
+            snprintf(preset_actions[i],sizeof(preset_actions[i]),"%.23s",(const char *)XBOX_PTR(text));
+    }
+}
+
+static void build_preset_remap(void)
+{
+    if (returning_to_presets) MEM8(0x1634C01) = (uint8_t)original_preset;
+    else { original_preset = MEM8(0x1634C01); remap_focused = 0; }
+    returning_to_presets = 0;
+    native_caption(preset_remap_slot,"Remap",.856f,.041f);
+    set_preset_focus(remap_focused);
+}
+
+static const char *settings_title(void)
+{
+    switch (settings_page) {
+    case SETTINGS_CHAPTERS: return "Chapter Select";
+    case SETTINGS_CONTINUE: return "Continue Game";
+    case SETTINGS_SURVIVAL: return "Deadite Survival";
+    case SETTINGS_SURVIVAL_RESULTS: return "Survival Results";
+    case SETTINGS_END_SURVIVAL: return "End Survival?";
+    case SETTINGS_BOSS_RUSH: return "Boss Rush";
+    case SETTINGS_RUSH_RESULTS: return boss_rush_title();
+    case SETTINGS_NEW_PLUS: return "New Game+";
+    case SETTINGS_DISPLAY: return "Display";
+    case SETTINGS_GROOVY: return "Groovy Menu";
+    case SETTINGS_APPEARANCE: return "Appearance";
+    case SETTINGS_TELEPORT: return "Teleport";
+    case SETTINGS_REMAP: return "Remap";
+    case SETTINGS_BINDINGS: return "Button Bindings";
+    case SETTINGS_ASSIGN: return "Choose a button";
+    default: return "Options";
+    }
+}
+
+static void survival_stage_captions(unsigned stage)
+{
+    char caption[60];
+    const char *kind=stage<6 ? "Arcade" : stage<9 ? "Boss Arena" : "Story Location";
+    snprintf(caption,sizeof(caption),"%s    Stage %u of %u",kind,stage+1,survival_count());
+    native_caption(29,caption,.448f,.026f);
+    survival_preview(stage,caption,sizeof(caption));
+    native_caption(28,caption,.887f,.025f);
+    survival_cheat_preview(stage,caption,sizeof(caption));
+    native_caption(27,caption[0] ? caption : " ",.929f,.025f);
+}
+
+static void build_settings_captions(void)
+{
+    if (settings_page < SETTINGS_GROOVY) return;
+    char caption[48];
+    if (settings_page == SETTINGS_ASSIGN) snprintf(caption,sizeof(caption),"Assign %s to",recomp_button_name(binding_to_edit));
+    else snprintf(caption,sizeof(caption),"%s",settings_title());
+    native_caption(settings_caption_slot,caption,.397f,.039f);
+    if (settings_page==SETTINGS_SURVIVAL) {
+        survival_stage_captions(setting_at(settings_page,MEM8(0x1634C02)));
+        return;
+    }
+    if (settings_page==SETTINGS_SURVIVAL_RESULTS || settings_page==SETTINGS_END_SURVIVAL) {
+        for (unsigned i=0;i<5;++i) {
+            survival_caption(i,caption,sizeof(caption));
+            if (caption[0]) native_caption(29-i,caption,.460f+.044f*i,i==1 ? .033f : .026f);
+        }
+        return;
+    }
+    if (settings_page==SETTINGS_BOSS_RUSH) {
+        native_caption(29,"WARNING",.473f,.035f);
+        native_caption(28,"Enemies hit 50 percent harder.",.526f,.030f);
+        native_caption(27,"Three bosses. One life. No checkpoints.",.570f,.029f);
+        native_caption(26,"Health and ammo carry over. Find pickups.",.831f,.025f);
+        return;
+    }
+    if (settings_page==SETTINGS_RUSH_RESULTS) {
+        for (unsigned i=0;i<5;++i) {
+            boss_rush_caption(i,caption,sizeof(caption));
+            if (caption[0]) native_caption(29-i,caption,.465f+.044f*i,i==3 ? .034f : .027f);
+        }
+        return;
+    }
+    const char *note = page_notice;
+    if (!note && settings_page==SETTINGS_CHAPTERS) note="Replay a chapter from the beginning";
+    if (!note && settings_page==SETTINGS_CONTINUE) note=story_recovery_name(MEM8(0x1634C02));
+    if (settings_page==SETTINGS_NEW_PLUS) {
+        story_loadout_caption(caption,sizeof(caption));
+        native_caption(29,caption,.508f,.029f);
+        note="Keep weapons and spells. Restart the story.";
+    }
+    if (settings_page == SETTINGS_BINDINGS) {
+        native_caption(28,"Game input",.461f,.0275f);
+        native_caption(29,"Controller button",.461f,.0275f);
+        MEMF(0x16337A8+28*0x84) = .35f;
+        MEMF(0x16337A8+29*0x84) = .685f;
+        for (int slot=0; slot<page_count(); ++slot) {
+            const unsigned logical = setting_at(settings_page,slot);
+            const uint32_t object = 0x1633FE8 + slot*0x84;
+            MEMF(object) = .35f;
+            native_text(8+slot,recomp_button_name(recomp_bound_button(logical)),.685f,MEMF(object+4),.035f,0);
+        }
+    }
+    if (!note && settings_page == SETTINGS_ASSIGN) note = "Select the controller button";
+    if (note) native_caption(settings_note_slot,note,.872f,.025f);
+}
+
+static void build_settings_page(void)
+{
+    char list[512], label[60];
+    strcpy(list, settings_title());
+    if (settings_page == SETTINGS_DISPLAY) displayed_window_mode = recomp_window_mode();
+    for (int i = 0; i < page_count(); ++i) {
+        const unsigned logical = setting_at(settings_page,i);
+        if (settings_page==SETTINGS_CHAPTERS) snprintf(label,sizeof(label),"%s",story_chapter_name(logical));
+        else if (settings_page==SETTINGS_CONTINUE) snprintf(label,sizeof(label),"%s",story_recovery_label(logical));
+        else if (settings_page==SETTINGS_SURVIVAL) snprintf(label,sizeof(label),"%s",survival_name(logical));
+        else if (settings_page==SETTINGS_SURVIVAL_RESULTS) snprintf(label,sizeof(label),"%s",
+            logical==0 ? "Try Again" : logical==1 ? "Change Stage" : "Back");
+        else if (settings_page==SETTINGS_END_SURVIVAL) snprintf(label,sizeof(label),"%s",logical ? "End Survival" : "Keep Fighting");
+        else if (settings_page==SETTINGS_BOSS_RUSH) snprintf(label,sizeof(label),"%s",logical ? "Back" : "Begin Boss Rush");
+        else if (settings_page==SETTINGS_RUSH_RESULTS) snprintf(label,sizeof(label),"%s",logical ? "Main Menu" : "Try Again");
+        else if (settings_page==SETTINGS_NEW_PLUS) snprintf(label,sizeof(label),"%s",logical ? "Back" : "Begin New Game+");
+        else if (settings_page == SETTINGS_BINDINGS && logical < 8 && preset_actions[logical][0]) {
+            snprintf(label,sizeof(label),"%.3s  %.23s",recomp_button_name(logical),preset_actions[logical]);
+        } else recomp_settings_label(settings_page, logical, label, sizeof(label));
+        strcat(list, "/");
+        strcat(list, label);
+    }
+    uint32_t saved = esp;
+    esp -= sizeof(list);
+    uint32_t text = esp;
+    memcpy((void *)XBOX_PTR(text), list, strlen(list) + 1);
+    unsigned selected = MEM8(0x1634C02);
+    PUSH32(esp, selected); PUSH32(esp, 0); PUSH32(esp, text); PUSH32(esp, text);
+    PUSH32(esp, 0); sub_0004FF10();
+    esp = saved;
+}
+
+static unsigned master_bar_level;
+
+static void build_audio_rows(void)
+{
+    char list[256] = "Audio", label[32];
+    recomp_settings_audio_begin();
+    master_bar_level = recomp_settings_master_level();
+    for (int i = 0; i < AUDIO_ROWS; ++i) {
+        recomp_settings_label(SETTINGS_AUDIO, i, label, sizeof(label));
+        strcat(list, "/");
+        strcat(list, label);
+    }
+    uint32_t saved = esp;
+    esp -= 20 + sizeof(list);
+    memcpy((void *)XBOX_PTR(esp), (const void *)XBOX_PTR(saved), 20);
+    MEM32(esp + 8) = esp + 20;
+    memcpy((void *)XBOX_PTR(esp + 20), list, strlen(list) + 1);
+    sub_0004FF10();
+    esp = saved + 4;
+}
+
+/* Place labels between the logo and the native footer, with a group break after the mixer. */
+static void position_settings_row(unsigned index)
+{
+    static const float audio_y[AUDIO_ROWS] = {0.402f, 0.503f, 0.604f, 0.730f, 0.784f, 0.838f, 0.892f};
+    MEMF(0x1633FEC + 0x84 * index) = MEM32(0x1634B44) == 0xB
+        ? audio_y[index] : settings_page == SETTINGS_DISPLAY ? 0.397f + 0.058f * index :
+        settings_page == SETTINGS_SURVIVAL ? .505f+.047f*index :
+        settings_page == SETTINGS_SURVIVAL_RESULTS || settings_page == SETTINGS_END_SURVIVAL ? .710f+.055f*index :
+        settings_page == SETTINGS_BOSS_RUSH ? .675f+.060f*index :
+        settings_page == SETTINGS_RUSH_RESULTS ? .742f+.060f*index :
+        settings_page == SETTINGS_BINDINGS ? .516f + .048f * index :
+        settings_page >= SETTINGS_GROOVY ? .645f + (index - (page_count()-1)*.5f) * .051f :
+        0.405f + 0.066f * index;
+}
+
+static void refresh_settings_row(int section, unsigned selected)
+{
+    uint32_t text = 0x163358C + 60 * selected;
+    if (section == SETTINGS_AUDIO && selected == 0) {
+        master_bar_level = recomp_settings_master_level();
+        return;
+    }
+    recomp_settings_label(section, setting_at(section,selected), (char *)XBOX_PTR(text), 60);
+    /* Re-measure only this label to keep the selected value centered. */
+    uint32_t saved = esp;
+    PUSH32(esp, selected); PUSH32(esp, MEM32(0x1634BE4)); PUSH32(esp, MEM32(0x1634BDC));
+    PUSH32(esp, text); PUSH32(esp, 0x10 + selected); PUSH32(esp, 0);
+    sub_0004FB70();
+    position_settings_row(selected);
+    esp = saved;
+}
+
+static void adjust_settings_row(int section, unsigned selected, int direction)
+{
+    unsigned row = setting_at(section,selected);
+    recomp_settings_adjust(section, row, direction);
+    refresh_settings_row(section, selected);
+    if (section == SETTINGS_DISPLAY && !first_setting_row) {
+        /* Changing a preset can update several visible values. A manual
+         * change can also switch the preset label back to Custom. */
+        if (row == DISPLAY_PRESET) {
+            for (unsigned i = 1; i < (unsigned)page_count(); ++i)
+                refresh_settings_row(section, i);
+        } else if (row == DISPLAY_RESOLUTION || row == DISPLAY_ANTIALIAS ||
+                   row == DISPLAY_TEXTURE_FILTER || row == DISPLAY_REFLECTIONS) {
+            refresh_settings_row(section, DISPLAY_PRESET);
+        }
+    }
+}
+
+static int settings_direction(void)
+{
+    unsigned edge = MEM32(0x1604100) & 0xA000;
+    return edge == 0x2000 ? 1 : edge == 0x8000 ? -1 : 0;
+}
+
+static void settings_tick(void)
+{
+    if (settings_page == SETTINGS_DISPLAY && displayed_window_mode != recomp_window_mode()) {
+        displayed_window_mode = recomp_window_mode();
+        if (DISPLAY_WINDOW_MODE >= first_setting_row && DISPLAY_WINDOW_MODE - first_setting_row < visible_settings_rows)
+            refresh_settings_row(SETTINGS_DISPLAY, DISPLAY_WINDOW_MODE - first_setting_row);
+    }
+    const unsigned previous = MEM8(0x1634C02);
+    uint32_t saved = esp;
+    PUSH32(esp, 0); PUSH32(esp, 1); PUSH32(esp, page_count()); PUSH32(esp, 0);
+    sub_00050DA0();
+    esp = saved;
+    unsigned selected = MEM8(0x1634C02);
+    uint32_t flags = MEM32(0x1634BF8);
+    int accepted = eax && (flags & 0x100000);
+    if (eax && (flags & 0x20)) {
+        settings_back();
+        return;
+    }
+    if (selected >= (unsigned)page_count()) return;
+    if (settings_page==SETTINGS_SURVIVAL && selected!=previous)
+        survival_stage_captions(setting_at(settings_page,selected));
+    if (settings_page==SETTINGS_CONTINUE && selected!=previous) {
+        const char *chapter=story_recovery_name(selected);
+        native_caption(settings_note_slot,chapter ? chapter : "Choose a save slot",.872f,.025f);
+    }
+    const unsigned total = settings_total();
+    if (total > visible_settings_rows && selected == previous && settings_page >= SETTINGS_GROOVY) {
+        const unsigned vertical = MEM32(0x1604100) & 0x5000;
+        if (vertical == 0x4000 && setting_at(settings_page,selected) == total-1) {
+            settings_open(settings_page,0);
+            return;
+        }
+        if (vertical == 0x1000 && !setting_at(settings_page,selected)) {
+            settings_open(settings_page,total-1);
+            return;
+        }
+    }
+    if (total > visible_settings_rows && selected != previous) {
+        /* Keep the next option visible when browsing, including wraparound.
+         * Gamepad, stick and keyboard all run through the native navigation. */
+        const unsigned last = visible_settings_rows-1;
+        unsigned next = first_setting_row, logical = setting_at(settings_page, selected);
+        if (previous == 0 && selected == last) {
+            next = total - visible_settings_rows;
+            logical = total - 1;
+        } else if (previous == last && selected == 0) {
+            next = logical = 0;
+        } else if (selected == last && next + visible_settings_rows < total) {
+            ++next;
+        } else if (selected == 0 && next > 0) {
+            --next;
+        }
+        if (next != first_setting_row) {
+            first_setting_row = next;
+            MEM8(0x1634C02) = (uint8_t)(logical-next);
+            MEM32(0x1634BF8) |= 1;
+            return;
+        }
+    }
+    if (accepted) MEM32(0x1634BF8) &= ~0x100000u;
+    if (settings_page == SETTINGS_PAUSE && selected) {
+        if (!accepted) return;
+        if (selected == 4) settings_open(SETTINGS_DISPLAY, 0);
+        else {
+            static const uint32_t screens[] = {0xB, 0x25, 0xC};
+            pause_child = selected;
+            settings_page = 0;
+            MEM32(0x1634B44) = screens[selected - 1];
+            MEM8(0x1634C02) = 0;
+            MEM32(0x1634BF8) |= 1;
+        }
+        return;
+    }
+    const unsigned logical = setting_at(settings_page,selected);
+    if (settings_page==SETTINGS_END_SURVIVAL) {
+        if (!accepted) return;
+        if (logical) {
+            survival_finish(1);
+            MEM32(0x165A040)=1; /* take the Arcade round-over path once unpaused */
+        }
+        leave_settings(0);
+        resume_requested=1;
+        return;
+    }
+    if (settings_page==SETTINGS_SURVIVAL || settings_page==SETTINGS_SURVIVAL_RESULTS) {
+        if (!accepted) return;
+        unsigned stage=logical;
+        if (settings_page==SETTINGS_SURVIVAL_RESULTS) {
+            if (logical==2) { settings_back(); return; }
+            if (logical==1) { settings_open(SETTINGS_SURVIVAL,survival_selected()); return; }
+            stage=survival_selected();
+        }
+        if (survival_begin(stage)) {
+            recomp_jason_arcade=0;
+            title_action=title_start_survival;
+            settings_page=0; first_setting_row=0;
+            MEM32(0x1634BF8)=(MEM32(0x1634BF8)&~0x100020u)|1;
+        }
+        return;
+    }
+    const int rush=settings_page==SETTINGS_BOSS_RUSH || settings_page==SETTINGS_RUSH_RESULTS;
+    if (rush || settings_page==SETTINGS_CHAPTERS || settings_page==SETTINGS_CONTINUE || settings_page==SETTINGS_NEW_PLUS) {
+        if (accepted) {
+            if ((rush || settings_page==SETTINGS_NEW_PLUS) && logical==1) { settings_back(); return; }
+            if (settings_page==SETTINGS_CONTINUE && logical==story_recovery_count()) title_action=title_manual_slots;
+            else if (rush ? boss_rush_request() : settings_page==SETTINGS_CHAPTERS ? story_request_chapter(logical) :
+                     settings_page==SETTINGS_NEW_PLUS ? story_request_plus() : story_request_recovery(logical))
+                title_action=title_start_story;
+            if (title_action) {
+                settings_page=0; first_setting_row=0;
+                MEM32(0x1634BF8)=(MEM32(0x1634BF8)&~0x100020u)|1;
+            }
+        }
+        return;
+    }
+    if (settings_page == SETTINGS_GROOVY) {
+        if (accepted && logical < GROOVY_ROWS) settings_open(GROOVY_FIRST + logical,0);
+        return;
+    }
+    if (settings_page == SETTINGS_TELEPORT) {
+        if (accepted) {
+            page_notice = recomp_choose_teleport(logical);
+            native_caption(settings_note_slot,page_notice,.872f,.025f);
+        }
+        return;
+    }
+    if (settings_page == SETTINGS_BINDINGS) {
+        if (accepted) { binding_to_edit = logical; settings_open(SETTINGS_ASSIGN,recomp_bound_button(logical)); }
+        return;
+    }
+    if (settings_page == SETTINGS_ASSIGN) {
+        if (accepted) {
+            recomp_bind_button(binding_to_edit,logical);
+            settings_open(SETTINGS_BINDINGS,binding_to_edit);
+        }
+        return;
+    }
+    if (settings_page == SETTINGS_REMAP && selected >= REMAP_BUTTONS) {
+        if (accepted && selected == REMAP_BUTTONS) settings_open(SETTINGS_BINDINGS,0);
+        if (accepted && selected == REMAP_RESTORE) {
+            recomp_settings_adjust(SETTINGS_REMAP,REMAP_RESTORE,1);
+            settings_open(SETTINGS_REMAP,REMAP_RESTORE);
+            page_notice = "Original controls restored";
+        }
+        return;
+    }
+    int direction = settings_direction();
+    if (direction || accepted) adjust_settings_row(settings_page, selected, direction ? direction : 1);
+}
+
+/* Gallery, Bonus Video and Credits occupy the first three retail Extras slots. */
+static int extras_restore_row = -1;
+
+static void build_extras_rows(void)
+{
+    const int show = recomp_show_costumes();
+    const int museum = !MEM32(0x163D21C) && story_museum_available();
+    const char *suffix = show ? (museum ? "/Costumes/Achievements/Cheat Codes/Museum" : "/Costumes/Achievements/Cheat Codes")
+                              : (museum ? "/Achievements/Cheat Codes/Museum" : "/Achievements/Cheat Codes");
+    extras_achievements_row = 3u + (unsigned)show;
+    extras_museum_row = museum ? extras_achievements_row + 2 : 0;
+    if (extras_restore_row >= 0) {
+        MEM32(esp + 16) = (unsigned)extras_restore_row;
+        extras_restore_row = -1;
+    }
+    append_frontend_rows(suffix, strlen(suffix) + 1);
+}
+
+static int refresh_extras_rows(void)
+{
+    /* The global Groovy shortcut also works over an already-open Extras page. */
+    const unsigned achievements_row = 3u + (unsigned)recomp_show_costumes();
+    if (achievements_row == extras_achievements_row) return 0;
+    unsigned row = MEM8(0x1634C02);
+    extras_restore_row = (int)(row < 3 ? row : row >= extras_achievements_row ? achievements_row + row - extras_achievements_row : achievements_row);
+    MEM8(0x1634C02) = (uint8_t)extras_restore_row;
+    MEM32(0x1634BF8) = (MEM32(0x1634BF8) & ~0x100020u) | 1;
+    return 1;
+}
+
+static int extras_activate(unsigned row)
+{
+    if (row == extras_achievements_row) recomp_debug_open_achievements();
+    else if (row == extras_achievements_row+1) recomp_debug_open_codes();
+    else if (row == 3 && recomp_show_costumes()) recomp_debug_open_costumes();
+    else return 0;
+    return 1;
+}
+
+static void build_options_rows(void)
+{
+    static const char extra[] = "/Display";
+    append_frontend_rows(extra, sizeof(extra));
+}
+@@ 785 -1 +2 @@
+/* Shoulder and menu caps occupy the same advance as a native face button. */
+static int remap_cap(unsigned ch)
+@@ 787 -0 +10 @@
+    return keyboard_tile(ch)>=0 || (ch >= 0x11 && ch <= 0x17 && remap_icons_drawn);
+}
+
+static void render_native_font_line(int wide_footer, int right_aligned)
+{
+    /* The native sprite pass applies its TV safe-area scale after text layout.
+       Convert the extra half-screen width back into those same pen units. */
+    const float gutter = right_aligned
+        ? fmaxf(0.f, recomp_frontend_aspect() * (9.f/16.f) - 1.f) * .5f / MEMF(0x15526C)
+        : 0.f;
+@@ 873 -1 +1 @@
+    SET_LO8(eax, MEM8((remap_cap(eax) ? '[' : eax) + esi + 0x1000));
+@@ 914 -0 +15 @@
+    /* Preserve the face-button baseline. Wide keys use the same number
+       of cells for both the sprite and the text advance. */
+    if (esi == MEM32(0x162C994)) {
+        const int tile = remap_icon_tile(LO8(ecx));
+        if (tile>=0 && (remap_icons_drawn || !recomp_controller_prompts())) {
+            /* The 64x64 guest stick texture is backed by the full input atlas. */
+            const unsigned cell=64/REMAP_ICON_COLUMNS;
+            const unsigned u=(tile%REMAP_ICON_COLUMNS)*cell, v=(tile/REMAP_ICON_COLUMNS)*cell;
+            MEM16(esp+0x24) = 1;
+            MEM16(esp+0x26) = u; MEM16(esp+0x28) = v;
+            const unsigned cells=keyboard_cells(LO8(ecx));
+            MEM16(esp+0x2A) = u+cell*cells; MEM16(esp+0x2C) = v+cell;
+            MEMF(esp+0x34) *= cells;
+        }
+    }
+@@ 923 -0 +1 @@
+    if (remap_icon_tile(LO8(ecx)) >= 0 && (remap_icons_drawn || !recomp_controller_prompts())) goto loc_000468FA;
+@@ 974 -1 +17 @@
+    if (wide_footer) {
+        /* The retail frontend pulls the right edge toward the middle on
+           widescreen TVs. Anchor these two lines at the modern safe edge.
+           Both letters and inline button art use this same transform. */
+        const int retail_wide = MEM32(0x163C6E8) != 0;
+        const float right = retail_wide ? .8375f : .95f;
+        const float width_scale = retail_wide ? .875f : .75f;
+        MEMF(esp + 4)  = 1.f + width_scale * (MEMF(esp + 4)  - right);
+        MEMF(esp + 12) = 1.f + width_scale * (MEMF(esp + 12) - right);
+        MEMF(esp + 8)  += .069f;
+        MEMF(esp + 16) += .069f;
+    }
+    if (gutter > 0.f) {
+        MEMF(esp + 4) += gutter;
+        MEMF(esp + 12) += gutter;
+    }
+    PUSH32(esp, 0x00046954u); RECOMP_ABI_CALL(0x000AEA20u, sub_000AEA20);
+@@ 1028 -0 +4 @@
+
+void sub_00046800(void) { render_native_font_line(0,0); }
+static void render_footer_line(void) { render_native_font_line(1,1); }
+static void render_right_line(void) { render_native_font_line(0,1); }
+@@ 1072 -1 +2 @@
+    const int glyph_cells=keyboard_cells(eax);
+    SET_LO8(eax, MEM8((remap_cap(eax) ? '[' : eax) + ecx + 0x1000));
+@@ 1098 -1 +1 @@
+    MEM32(esp + 0x14) = esi + (glyph_cells-1)*(eax-edi);
+@@ 1161 -0 +13 @@
+    /* Retail footer text lives in rows 3 and 4. Rows 5 and 6 hold the
+       outgoing copies while the menu transitions. */
+    const uint32_t footer_offset = ecx - (0x16337A8 + 3 * 0x84 + 0x30);
+    const int wide_footer = footer_offset <= 3 * 0x84 && footer_offset % 0x84 == 0
+                         && recomp_frontend_widescreen();
+    /* Inventory help and other native margin captions are right-justified
+       at a single pen position. Select the anchor for the entire string,
+       including its embedded A/B glyph, before retail measures it. */
+    const uint32_t text_style = MEM32(esp + 4);
+    void (*draw_line)(void) = sub_00046800;
+    if (wide_footer) draw_line = render_footer_line;
+    else if ((MEM16(text_style + 0xC) & 4) && MEMF(esp + 8) >= .90f)
+        draw_line = render_right_line;
+@@ 1177 -0 +5 @@
+    if (!recomp_controller_prompts() && MEM32(MEM32(esp+0x118))==MEM32(0x162C994)) {
+        char *line=(char *)XBOX_PTR(esp+0x14);
+        if (!settings_page && MEM32(0x1634B44)==0xC) keyboard_preset(line);
+        keyboard_caption(line,0x100);
+    } else pad_caption((char *)XBOX_PTR(esp+0x14),0x100,recomp_prompt_style());
+@@ 1260 -1 +1 @@
+    PUSH32(esp, 0x00046B02u); RECOMP_ABI_CALL(0x00046800u, draw_line); /* call 0x00046800 */
+@@ 5565 -1 +2 @@
+    /* One new imprint supplies the solid gold lettering each frame. */
+    _fa = (uint32_t)(ebp) & 0xFFFFFFFFu; _fb = (uint32_t)(1) & 0xFFFFFFFFu;
+@@ 5584 -16 +9 @@
+    selection_echo_row[esi] = eax;
+    {
+        /* Echo slots hold 32 bytes, while a Display or Audio label can be
+         * longer. Its live row is always available for the solid lettering. */
+        const char *label = (const char *)XBOX_PTR(eax + 0x30);
+        const char *end = (const char *)memchr(label, 0, 32);
+        if (end) memcpy((void *)XBOX_PTR(edi), label, (size_t)(end - label) + 1);
+        else MEM8(edi) = 0;
+    }
+@@ 5887 -0 +32 @@
+    native_footer_state = -1;
+    if (esi == 0x20 && pause_child) {
+        settings_page = SETTINGS_PAUSE;
+        first_setting_row = 0;
+        settings_parent = esi;
+        MEM8(0x1634C02) = (uint8_t)pause_child;
+        pause_child = 0;
+    }
+    if ((esi==8 || esi==0x17) && survival_take_results()) {
+        settings_open(SETTINGS_SURVIVAL_RESULTS,0);
+        settings_parent=esi;
+    }
+    if (esi==8 && boss_rush_take_results()) {
+        settings_open(SETTINGS_RUSH_RESULTS,0);
+        settings_parent=8;
+    }
+    const int custom_owner = settings_page && esi == (uint32_t)settings_parent;
+    /* Keep glyph UVs and the renderer on the same page during menu fades. */
+    const int basic_menu = !custom_owner && (esi == 0x1D || esi == 0x20);
+    remap_icons_drawn = basic_menu || (custom_owner && settings_page >= SETTINGS_REMAP && settings_page <= SETTINGS_ASSIGN);
+    recomp_native_menu_input(basic_menu && esi == 0x20 ? 3 : remap_icons_drawn ? 2 :
+                             (custom_owner && settings_page >= SETTINGS_GROOVY) || esi == 0xC);
+    if (settings_page && esi == (uint32_t)settings_parent) {
+        PUSH32(esp, ebx); PUSH32(esp, ebp);
+        g_ebp = g_seh_ebp = ebp;
+        build_settings_page();
+        for (unsigned i = 0; i < (unsigned)page_count(); ++i) position_settings_row(i);
+        build_settings_captions();
+        goto loc_0004AA0E;
+    }
+    settings_page = 0;
+    first_setting_row = 0;
+@@ 6409 -1 +1 @@
+    PUSH32(esp, 0x00048BB3u); RECOMP_ABI_CALL(0x0004FF10u, build_main_rows); /* call 0x0004FF10 */
+@@ 6682 -0 +3 @@
+
+    esp -= pause_rows_bytes;
+    strcpy((char *)XBOX_PTR(esp), survival_active() ? survival_rows : pause_rows);
+@@ 6684 -1 +1 @@
+    PUSH32(esp, esp + 8);
+@@ 6714 -1 +1 @@
+    PUSH32(esp, pause_caption_slot);
+@@ 6722 -7 +7 @@
+    MEM32(pause_caption + 0x1C) = ebp;
+    MEM32(pause_caption) = 0x3F000000;
+    MEM32(pause_caption + 0x4) = 0x3F4CCCCD;
+    MEM32(pause_caption + 0xC) = 0x3CE147AE;
+    MEM32(pause_caption + 0x20) = ebp;
+    MEM32(pause_caption + 0x24) = ebp;
+    MEM32(pause_caption + 0x28) = ebp;
+@@ 6734 -0 +1 @@
+    esp += pause_rows_bytes;
+@@ 6804 -0 +1 @@
+
+@@ 6816 -1 +1 @@
+    PUSH32(esp, 0x00048EC5u); RECOMP_ABI_CALL(0x0004FF10u, build_options_rows); /* call 0x0004FF10 */
+@@ 6830 -1 +1 @@
+    PUSH32(esp, 0x00048EDCu); RECOMP_ABI_CALL(0x0004FF10u, build_options_rows); /* call 0x0004FF10 */
+@@ 6942 -0 +1 @@
+    build_preset_remap();
+@@ 7054 -1 +1 @@
+    PUSH32(esp, 0x000490A0u); RECOMP_ABI_CALL(0x0004FF10u, build_audio_rows); /* call 0x0004FF10 */
+@@ 7064 -0 +1 @@
+    for (unsigned i = 0; i < AUDIO_ROWS; ++i) position_settings_row(i);
+@@ 7078 -3 +1 @@
+    PUSH32(esp, 0x18);
+@@ 7095 -1 +1 @@
+    PUSH32(esp, 0x18);
+@@ 7115 -1 +1 @@
+    PUSH32(esp, 0x19);
+@@ 7130 -1 +1 @@
+    PUSH32(esp, 0x19);
+@@ 7143 -12 +12 @@
+    MEM32(0x1634480) = edi;
+    MEM32(0x16344B8) = ebp;
+    MEM32(0x16344AC) = ebp;
+    MEM32(0x16344B0) = ebp;
+    MEM32(0x16344B4) = ebp;
+    MEM32(0x1634434) = ebp;
+    MEM32(0x1634428) = ebp;
+    MEM32(0x163442C) = ebp;
+    MEM32(0x1634430) = ebp;
+    MEM32(0x1634500) = eax;
+    MEM32(0x163447C) = eax;
+    MEM8(0x1634488) = LO8(ebx);
+@@ 7156 -1 +15 @@
+    MEM8(0x163450C) = LO8(ebx);
+    /* Share the beveled slider sprite. Both Y coordinates belong to the
+     * rectangle, so position its two edges together below the label. */
+    {
+        const uint32_t fx = 0x16337A8 + 0x84 * 24;
+        const uint32_t master = fx + 2 * 0x84;
+        float h = MEMF(fx + 12) - MEMF(fx + 4);
+        memcpy((void *)XBOX_PTR(master), (void *)XBOX_PTR(fx), 0x84);
+        for (unsigned i = 0; i < 3; ++i) {
+            const uint32_t bar = i == 0 ? master : fx + (i - 1) * 0x84;
+            float bottom = MEMF(0x1633FEC + i * 0x84) + 0.056f;
+            MEMF(bar + 4) = bottom - h;
+            MEMF(bar + 12) = bottom;
+        }
+    }
+@@ 8055 -0 +1 @@
+    if (survival_count() || story_plus_available()) goto loc_00049901;
+@@ 8213 -0 +1 @@
+    if (survival_count() || story_plus_available()) goto loc_000499BB;
+@@ 8417 -0 +1 @@
+    append_bonus_arenas((char *)XBOX_PTR(esp + 0x14));
+@@ 8421 -1 +4 @@
+    /* The bonus rows are UI-only. Never store a bonus index in
+       the retail area selector, which only supports maps zero through five. */
+    SET_LO8(ecx, returning_to_bonus ? returning_to_bonus : MEM8(0x1634C06));
+    returning_to_bonus=0;
+@@ 8436 -0 +5 @@
+    /* The ninth entry needs a text object outside the eight parser slots,
+       exactly like Quit in the extended title menu. */
+    if (survival_row==8)
+        native_caption(0x10+survival_row,"Deadite Survival Mode",
+                       2*MEMF(0x1633FEC+0x84*7)-MEMF(0x1633FEC+0x84*6),.034f);
+@@ 10473 -1 +1 @@
+    PUSH32(esp, 0x0004A819u); RECOMP_ABI_CALL(0x0004FF10u, build_extras_rows); /* call 0x0004FF10 */
+@@ 11150 -0 +5 @@
+    if (recomp_jason_arcade && MEM16(0x165A09C)) {
+        /* Use this menu's local text buffer, leaving the retail strings intact. */
+        eax = esp + 0x14 + 0x214;
+        strcpy((char *)XBOX_PTR(eax), "Back in the lake, pal!");
+    }
+@@ 11269 -0 +5 @@
+    if (story_can_retry()) {
+        strcpy((char *)XBOX_PTR(esp+0x214),"*/Retry Checkpoint/Quit");
+        edi=0;
+        goto loc_0004AC7B;
+    }
+@@ 12356 -0 +1 @@
+    int selection_face = -1, drawing_selection_face = 0;
+@@ 12635 -0 +12 @@
+    if (!MEM8(esi + 0x1635390)) goto loc_0004B5BA;
+    edi = selection_echo_row[esi];
+    if (!edi || !MEM32(edi + 0x74) ||
+        (MEM8(ebx) && strcmp((const char *)XBOX_PTR(ebx), (const char *)XBOX_PTR(edi + 0x30)))) {
+        MEM8(esi + 0x1635390) = 0;
+        goto loc_0004B5BA;
+    }
+    if (!drawing_selection_face && MEMF(esi * 4 + 0x1635408) == 0.f) {
+        /* Draw the solid lettering after every moving copy. */
+        selection_face = (int)esi;
+        goto loc_0004B5BA;
+    }
+@@ 12638 -1 +1 @@
+    fp_top() = RECOMP_FP_PC(fp_top() * MEMF(0x158060)); /* Original expansion as the letters drift. */
+@@ 12645 -2 +1 @@
+    position_selection_echo(esi, esp + 0x14, esp + 0x18);
+@@ 12713 -1 +8 @@
+    /* The retail selected row is transparent. Its newest imprint carries
+     * the readable face. Older imprints supply the moving amber trail. */
+    if (drawing_selection_face) {
+        MEM32(esp + 0x20) = 124;
+        MEM32(esp + 0x24) = 108;
+        MEM32(esp + 0x28) = 66;
+    } /* Moving copies keep the retail yellow-to-amber color ramp. */
+    MEM32(esp + 0x2C) = drawing_selection_face ? 124u : selection_echo_alpha(eax, edi == MEM32(0x1634B40));
+@@ 12725 -1 +1 @@
+    PUSH32(esp, drawing_selection_face ? edi + 0x30 : ebx);
+@@ 12747 -6 +0 @@
+@@ 12754 -1 +1 @@
+    fp_top() = RECOMP_FP_PC(fp_top() * (edi == MEM32(0x1634B40) ? MEMF(0x157798) : .14f)); /* Release the old row sooner. */
+@@ 12768 -0 +1 @@
+    if (drawing_selection_face) goto loc_0004B5CA;
+@@ 12779 -0 +6 @@
+    if (selection_face >= 0) {
+        drawing_selection_face = 1;
+        esi = (uint32_t)selection_face;
+        ebx = 0x16355EC + esi * 32;
+        goto loc_0004B458;
+    }
+@@ 13520 -2 +2 @@
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0x18) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0x18 (32-bit) */
+@@ 13539 -1 +1 @@
+    SET_LO16(edx, MEM32(esp + 0x30) == 26 ? master_bar_level : ZX8(MEM8(0x163C6F9)));
+@@ 13916 -0 +1 @@
+    if (frontend_input_ready(eax)) goto loc_0004BECA;
+@@ 13935 -0 +31 @@
+    {
+        update_native_footer(eax);
+        const int shortcut = recomp_take_menu_shortcut((int)eax);
+        if (shortcut && (eax == 8 || eax == 9 || eax == 0xC || eax == 0x1D || eax == 0x20)) {
+            if (settings_page >= SETTINGS_GROOVY && settings_page <= SETTINGS_APPEARANCE) close_groovy();
+            else open_groovy(shortcut);
+            if (resume_requested) {
+                resume_requested = 0; recomp_native_menu_input(0);
+                goto loc_0004D3CA;
+            }
+            goto loc_0004EAD2;
+        }
+        if (settings_page && settings_parent == (int)eax) {
+            g_ebp = g_seh_ebp = ebp;
+            settings_tick();
+            if (title_action) {
+                int action=title_action;
+                title_action=title_none;
+                recomp_native_menu_input(0);
+                if (action==title_start_survival) { MEM8(0x1634C02)=0; esi=1; goto loc_0004CCE8; }
+                if (action==title_manual_slots) { MEM8(0x1634C02)=2; goto loc_0004C703; }
+                MEM8(0x1634C02)=0;
+                goto loc_0004C66C;
+            }
+            if (resume_requested) {
+                resume_requested = 0; recomp_native_menu_input(0);
+                goto loc_0004D3CA;
+            }
+            goto loc_0004EAD2;
+        }
+    }
+@@ 14944 -1 +1 @@
+    PUSH32(esp, main_quit_row + 1);
+@@ 14960 -0 +16 @@
+    if (main_plus && MEM8(0x1634C02)==main_plus_row) {
+        settings_open(SETTINGS_NEW_PLUS,0);
+        goto loc_0004D4CC;
+    }
+    if (MEM8(0x1634C02)==main_chapters_row || (MEM8(0x1634C02)==main_continue_row && story_recovery_count())) {
+        settings_open(MEM8(0x1634C02)==main_continue_row ? SETTINGS_CONTINUE : SETTINGS_CHAPTERS,0);
+        goto loc_0004D4CC;
+    }
+    if (MEM8(0x1634C02) == main_quit_row) {
+        recomp_quit_to_desktop();
+        goto loc_0004D4CC;
+    }
+    if (MEM8(0x1634C02) == main_groovy_row) {
+        open_groovy(0);
+        goto loc_0004D4CC;
+    }
+@@ 14962 -0 +1 @@
+    if (eax>main_chapters_row) eax-=1+main_plus; /* Retail Options and Extras keep their native actions. */
+@@ 15648 -1 +1 @@
+    PUSH32(esp, arcade_rows);
+@@ 15679 -0 +15 @@
+    if (MEM8(0x1634C02)==survival_row) {
+        recomp_jason_arcade=0;
+        settings_open(SETTINGS_SURVIVAL,0);
+        goto loc_0004D4CC;
+    }
+    if (rush_row && MEM8(0x1634C02)==rush_row && story_plus_available()) {
+        recomp_jason_arcade=0;
+        settings_open(SETTINGS_BOSS_RUSH,0);
+        goto loc_0004D4CC;
+    }
+    recomp_jason_arcade = MEM8(0x1634C02) == 6 && recomp_jason_available();
+    if (recomp_jason_arcade) {
+        MEM8(0x1634C02) = 0;
+        goto loc_0004CCE8;
+    }
+@@ 15802 -0 +7 @@
+    if ((recomp_jason_arcade || survival_active()) && MEM32(0x1634B44) == 0x1C) {
+        esp += 8; /* discard the two native arcade-initialization arguments */
+        MEM32(0x1636A8C) = 0;
+        esi = 0;
+        eax = 0x200;
+        goto loc_0004CD8A;
+    }
+@@ 16545 -1 +1 @@
+    PUSH32(esp, 5); /* Includes unlocked Cheats and Display. */
+@@ 16568 -1 +1 @@
+    PUSH32(esp, 4); /* Audio, Vibration, Controller, Display. */
+@@ 16616 -0 +7 @@
+    {
+        unsigned selected = LO8(eax), display_row = MEM32(0x16379B8) ? 4 : 3;
+        if (selected == display_row) {
+            settings_open(SETTINGS_DISPLAY, 0);
+            goto loc_0004D2F2;
+        }
+    }
+@@ 16748 -1 +1 @@
+    MEM8(0x1634C02) = pause_quit;
+@@ 16800 -1 +1 @@
+    PUSH32(esp, pause_quit + 1);
+@@ 16824 -0 +18 @@
+    if (eax == pause_options || eax == pause_map) {
+        if (eax == pause_options) settings_open(SETTINGS_PAUSE, 0);
+        else recomp_debug_open_map_page();
+        goto loc_0004D4CC;
+    }
+    if (eax == pause_groovy) {
+        open_groovy(0);
+        goto loc_0004D4CC; /* Start the native page transition. */
+    }
+    if (eax == pause_extras) {
+        MEM32(0x1634BF8) = edx | 1;
+        goto loc_0004C741; /* Native Extras screen, shared with the title menu. */
+    }
+    if (eax == pause_quit && survival_active()) {
+        settings_open(SETTINGS_END_SURVIVAL,0);
+        goto loc_0004D4CC;
+    }
+    if (eax == pause_quit) eax = 3; /* Original Quit dispatch index. */
+@@ 16898 -0 +13 @@
+    edx = MEM32(0x1604100);
+    if (!(edx & 0x120)) {
+        if (remap_focused && (edx & 0x840)) {
+            read_preset_actions();
+            settings_open(SETTINGS_REMAP,0);
+            goto loc_0004D4CC;
+        }
+        if (edx & 0x5000) {
+            move_preset_focus();
+            goto loc_0004EAD2;
+        }
+        if (remap_focused) goto loc_0004EAD2;
+    }
+@@ 17192 -0 +1 @@
+    if (!(ebx & 0x20)) recomp_confirm_vibration(MEM32(0x163C6F4));
+@@ 17968 -2 +2 @@
+    PUSH32(esp, AUDIO_ROWS);
+    MEM32(0x1634480) = 0;
+@@ 17993 -0 +1 @@
+    recomp_settings_audio_end((eax & 0x20) != 0);
+@@ 18059 -1 +1 @@
+    PUSH32(esp, 0x18);
+@@ 18076 -1 +1 @@
+    PUSH32(esp, 0x19);
+@@ 18098 -0 +10 @@
+    if (MEM8(0x1634C02) == 0 || MEM8(0x1634C02) >= 3) {
+        unsigned selected = MEM8(0x1634C02);
+        unsigned held = MEM32(0x1604108) & 0xA000;
+        int direction = selected == 0 ? (held == 0x2000) - (held == 0x8000) : settings_direction();
+        if (direction) {
+            g_ebp = g_seh_ebp = ebp;
+            adjust_settings_row(SETTINGS_AUDIO, selected, direction);
+        }
+        goto loc_0004EAD2;
+    }
+@@ 18099 -1 +1 @@
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(1) & 0xFFu;
+@@ 19184 -0 +1 @@
+    if (refresh_extras_rows()) goto loc_0004EAD2;
+@@ 19186 -1 +1 @@
+    PUSH32(esp, extras_achievements_row + 2 + (extras_museum_row != 0));
+@@ 19213 -3 +9 @@
+    if (MEM32(0x163D21C)) {
+        MEM32(0x1634B44) = 0x20;
+        MEM8(0x1634C02) = pause_extras;
+    } else {
+        MEM32(0x1636A94) = 0;
+        MEM8(0x16379B0) = 0;
+        MEM32(0x1634B44) = 8;
+        MEM8(0x1634C02) = 4;
+    }
+@@ 19217 -1 +0 @@
+@@ 19226 -0 +7 @@
+    if (extras_museum_row && MEM8(0x1634C02) == extras_museum_row && story_request_museum()) {
+        recomp_native_menu_input(0);
+        MEM32(0x1634BF8) = (MEM32(0x1634BF8) & ~0x100020u) | 1;
+        MEM8(0x1634C02) = 0;
+        goto loc_0004C66C;
+    }
+    if (extras_activate(MEM8(0x1634C02))) goto loc_0004D4CC;
+@@ 19576 -0 +1 @@
+    if (story_can_retry()) { story_prepare_retry(); goto loc_0004E946; }
+@@ 19882 -0 +1 @@
+    int selection_face = -1, drawing_selection_face = 0;
+@@ 20146 -0 +12 @@
+    if (!MEM8(esi + 0x1635390)) goto loc_0004B5BA;
+    edi = selection_echo_row[esi];
+    if (!edi || !MEM32(edi + 0x74) ||
+        (MEM8(ebx) && strcmp((const char *)XBOX_PTR(ebx), (const char *)XBOX_PTR(edi + 0x30)))) {
+        MEM8(esi + 0x1635390) = 0;
+        goto loc_0004B5BA;
+    }
+    if (!drawing_selection_face && MEMF(esi * 4 + 0x1635408) == 0.f) {
+        /* Draw the solid lettering after every moving copy. */
+        selection_face = (int)esi;
+        goto loc_0004B5BA;
+    }
+@@ 20149 -1 +1 @@
+    fp_top() = RECOMP_FP_PC(fp_top() * MEMF(0x158060)); /* Original expansion as the letters drift. */
+@@ 20156 -2 +1 @@
+    position_selection_echo(esi, esp + 0x14, esp + 0x18);
+@@ 20224 -1 +8 @@
+    /* The retail selected row is transparent. Its newest imprint carries
+     * the readable face. Older imprints supply the moving amber trail. */
+    if (drawing_selection_face) {
+        MEM32(esp + 0x20) = 124;
+        MEM32(esp + 0x24) = 108;
+        MEM32(esp + 0x28) = 66;
+    } /* Moving copies keep the retail yellow-to-amber color ramp. */
+    MEM32(esp + 0x2C) = drawing_selection_face ? 124u : selection_echo_alpha(eax, edi == MEM32(0x1634B40));
+@@ 20236 -1 +1 @@
+    PUSH32(esp, drawing_selection_face ? edi + 0x30 : ebx);
+@@ 20258 -6 +0 @@
+@@ 20265 -1 +1 @@
+    fp_top() = RECOMP_FP_PC(fp_top() * (edi == MEM32(0x1634B40) ? MEMF(0x157798) : .14f)); /* Release the old row sooner. */
+@@ 20279 -0 +1 @@
+    if (drawing_selection_face) goto loc_0004B5CA;
+@@ 20290 -0 +6 @@
+    if (selection_face >= 0) {
+        drawing_selection_face = 1;
+        esi = (uint32_t)selection_face;
+        ebx = 0x16355EC + esi * 32;
+        goto loc_0004B458;
+    }
+@@ 21031 -2 +2 @@
+    _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0x18) & 0xFFFFFFFFu;
+    _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0x18 (32-bit) */
+@@ 21050 -1 +1 @@
+    SET_LO16(edx, MEM32(esp + 0x30) == 26 ? master_bar_level : ZX8(MEM8(0x163C6F9)));
+@@ 21427 -0 +1 @@
+    if (frontend_input_ready(eax)) goto loc_0004BECA;
+@@ 21446 -0 +31 @@
+    {
+        update_native_footer(eax);
+        const int shortcut = recomp_take_menu_shortcut((int)eax);
+        if (shortcut && (eax == 8 || eax == 9 || eax == 0xC || eax == 0x1D || eax == 0x20)) {
+            if (settings_page >= SETTINGS_GROOVY && settings_page <= SETTINGS_APPEARANCE) close_groovy();
+            else open_groovy(shortcut);
+            if (resume_requested) {
+                resume_requested = 0; recomp_native_menu_input(0);
+                goto loc_0004D3CA;
+            }
+            goto loc_0004EAD2;
+        }
+        if (settings_page && settings_parent == (int)eax) {
+            g_ebp = g_seh_ebp = ebp;
+            settings_tick();
+            if (title_action) {
+                int action=title_action;
+                title_action=title_none;
+                recomp_native_menu_input(0);
+                if (action==title_start_survival) { MEM8(0x1634C02)=0; esi=1; goto loc_0004CCE8; }
+                if (action==title_manual_slots) { MEM8(0x1634C02)=2; goto loc_0004C703; }
+                MEM8(0x1634C02)=0;
+                goto loc_0004C66C;
+            }
+            if (resume_requested) {
+                resume_requested = 0; recomp_native_menu_input(0);
+                goto loc_0004D3CA;
+            }
+            goto loc_0004EAD2;
+        }
+    }
+@@ 22455 -1 +1 @@
+    PUSH32(esp, main_quit_row + 1);
+@@ 22471 -0 +16 @@
+    if (main_plus && MEM8(0x1634C02)==main_plus_row) {
+        settings_open(SETTINGS_NEW_PLUS,0);
+        goto loc_0004D4CC;
+    }
+    if (MEM8(0x1634C02)==main_chapters_row || (MEM8(0x1634C02)==main_continue_row && story_recovery_count())) {
+        settings_open(MEM8(0x1634C02)==main_continue_row ? SETTINGS_CONTINUE : SETTINGS_CHAPTERS,0);
+        goto loc_0004D4CC;
+    }
+    if (MEM8(0x1634C02) == main_quit_row) {
+        recomp_quit_to_desktop();
+        goto loc_0004D4CC;
+    }
+    if (MEM8(0x1634C02) == main_groovy_row) {
+        open_groovy(0);
+        goto loc_0004D4CC;
+    }
+@@ 22473 -0 +1 @@
+    if (eax>main_chapters_row) eax-=1+main_plus; /* Retail Options and Extras keep their native actions. */
+@@ 23159 -1 +1 @@
+    PUSH32(esp, arcade_rows);
+@@ 23190 -0 +15 @@
+    if (MEM8(0x1634C02)==survival_row) {
+        recomp_jason_arcade=0;
+        settings_open(SETTINGS_SURVIVAL,0);
+        goto loc_0004D4CC;
+    }
+    if (rush_row && MEM8(0x1634C02)==rush_row && story_plus_available()) {
+        recomp_jason_arcade=0;
+        settings_open(SETTINGS_BOSS_RUSH,0);
+        goto loc_0004D4CC;
+    }
+    recomp_jason_arcade = MEM8(0x1634C02) == 6 && recomp_jason_available();
+    if (recomp_jason_arcade) {
+        MEM8(0x1634C02) = 0;
+        goto loc_0004CCE8;
+    }
+@@ 23313 -0 +7 @@
+    if ((recomp_jason_arcade || survival_active()) && MEM32(0x1634B44) == 0x1C) {
+        esp += 8; /* discard the two native arcade-initialization arguments */
+        MEM32(0x1636A8C) = 0;
+        esi = 0;
+        eax = 0x200;
+        goto loc_0004CD8A;
+    }
+@@ 24056 -1 +1 @@
+    PUSH32(esp, 5); /* Includes unlocked Cheats and Display. */
+@@ 24079 -1 +1 @@
+    PUSH32(esp, 4); /* Audio, Vibration, Controller, Display. */
+@@ 24127 -0 +7 @@
+    {
+        unsigned selected = LO8(eax), display_row = MEM32(0x16379B8) ? 4 : 3;
+        if (selected == display_row) {
+            settings_open(SETTINGS_DISPLAY, 0);
+            goto loc_0004D2F2;
+        }
+    }
+@@ 24259 -1 +1 @@
+    MEM8(0x1634C02) = pause_quit;
+@@ 24311 -1 +1 @@
+    PUSH32(esp, pause_quit + 1);
+@@ 24335 -0 +18 @@
+    if (eax == pause_options || eax == pause_map) {
+        if (eax == pause_options) settings_open(SETTINGS_PAUSE, 0);
+        else recomp_debug_open_map_page();
+        goto loc_0004D4CC;
+    }
+    if (eax == pause_groovy) {
+        open_groovy(0);
+        goto loc_0004D4CC; /* Start the native page transition. */
+    }
+    if (eax == pause_extras) {
+        MEM32(0x1634BF8) = edx | 1;
+        goto loc_0004C741; /* Native Extras screen, shared with the title menu. */
+    }
+    if (eax == pause_quit && survival_active()) {
+        settings_open(SETTINGS_END_SURVIVAL,0);
+        goto loc_0004D4CC;
+    }
+    if (eax == pause_quit) eax = 3; /* Original Quit dispatch index. */
+@@ 24409 -0 +13 @@
+    edx = MEM32(0x1604100);
+    if (!(edx & 0x120)) {
+        if (remap_focused && (edx & 0x840)) {
+            read_preset_actions();
+            settings_open(SETTINGS_REMAP,0);
+            goto loc_0004D4CC;
+        }
+        if (edx & 0x5000) {
+            move_preset_focus();
+            goto loc_0004EAD2;
+        }
+        if (remap_focused) goto loc_0004EAD2;
+    }
+@@ 24703 -0 +1 @@
+    if (!(ebx & 0x20)) recomp_confirm_vibration(MEM32(0x163C6F4));
+@@ 25479 -2 +2 @@
+    PUSH32(esp, AUDIO_ROWS);
+    MEM32(0x1634480) = 0;
+@@ 25504 -0 +1 @@
+    recomp_settings_audio_end((eax & 0x20) != 0);
+@@ 25570 -1 +1 @@
+    PUSH32(esp, 0x18);
+@@ 25587 -1 +1 @@
+    PUSH32(esp, 0x19);
+@@ 25609 -0 +10 @@
+    if (MEM8(0x1634C02) == 0 || MEM8(0x1634C02) >= 3) {
+        unsigned selected = MEM8(0x1634C02);
+        unsigned held = MEM32(0x1604108) & 0xA000;
+        int direction = selected == 0 ? (held == 0x2000) - (held == 0x8000) : settings_direction();
+        if (direction) {
+            g_ebp = g_seh_ebp = ebp;
+            adjust_settings_row(SETTINGS_AUDIO, selected, direction);
+        }
+        goto loc_0004EAD2;
+    }
+@@ 25610 -1 +1 @@
+    _fa = (uint32_t)(LO8(eax)) & 0xFFu; _fb = (uint32_t)(1) & 0xFFu;
+@@ 26695 -0 +1 @@
+    if (refresh_extras_rows()) goto loc_0004EAD2;
+@@ 26697 -1 +1 @@
+    PUSH32(esp, extras_achievements_row + 2 + (extras_museum_row != 0));
+@@ 26724 -3 +9 @@
+    if (MEM32(0x163D21C)) {
+        MEM32(0x1634B44) = 0x20;
+        MEM8(0x1634C02) = pause_extras;
+    } else {
+        MEM32(0x1636A94) = 0;
+        MEM8(0x16379B0) = 0;
+        MEM32(0x1634B44) = 8;
+        MEM8(0x1634C02) = 4;
+    }
+@@ 26728 -1 +0 @@
+@@ 26737 -0 +7 @@
+    if (extras_museum_row && MEM8(0x1634C02) == extras_museum_row && story_request_museum()) {
+        recomp_native_menu_input(0);
+        MEM32(0x1634BF8) = (MEM32(0x1634BF8) & ~0x100020u) | 1;
+        MEM8(0x1634C02) = 0;
+        goto loc_0004C66C;
+    }
+    if (extras_activate(MEM8(0x1634C02))) goto loc_0004D4CC;
+@@ 27087 -0 +1 @@
+    if (story_can_retry()) { story_prepare_retry(); goto loc_0004E946; }
+@@ 31177 -0 +1 @@
+    story_label_slot((char *)XBOX_PTR(MEM32(esp)),(const char *)XBOX_PTR(ebx + 0x1637BDC));
+@@ 41758 -0 +3 @@
+extern float recomp_level_step(float retail_field_step);
+extern void recomp_reset_level_clock(void);
+
+@@ 41812 -0 +1 @@
+    recomp_reset_level_clock();
+@@ 41878 -0 +23 @@
+    MEMF(0x1628150) = recomp_level_step(MEMF(0x1628150));
+    if (recomp_test_ash_quip_pressed()) {
+        /* Playtest cue. Use Ash's loaded bank and world position on the game
+         * thread, so the dialogue goes through the retail mixer and mouth hook. */
+        const uint32_t actor = MEM32(0x1619BDC);
+        const uint32_t record = MEM32(0x16D814) + 0x1ECu * MEM16(actor + 0x114);
+        const uint32_t bank = MEM32(MEM32(0x161D974) + 4u * MEM8(record + 0x1E2));
+        if (bank && !memcmp((const void *)XBOX_PTR(bank), "ashA.", 5)) {
+            const uint32_t saved_a=eax, saved_c=ecx, saved_d=edx, saved_flags=g_eflags;
+            g_ebp = g_seh_ebp = ebp;
+            PUSH32(esp, 0);
+            PUSH32(esp, actor + 0x98);
+            PUSH32(esp, 100);
+            PUSH32(esp, 0x152D952Bu); /* ASH_KILL */
+            PUSH32(esp, bank);
+            PUSH32(esp, 0x00054986u);
+            recomp_auditioning_ash_quip=1;
+            sub_00016880();
+            recomp_auditioning_ash_quip=0;
+            esp += 20;
+            eax=saved_a; ecx=saved_c; edx=saved_d; g_eflags=saved_flags;
+        }
+    }
+@@ 41921 -3 +21 @@
+    if (story_checkpoint_due()) {
+        /* The native retry buffer belongs to manual saves. Borrow it only for
+           the duration of the serializer and restore it before the next tick. */
+        static uint8_t previous_retry[STORY_SAVE_CAPACITY];
+        const uint32_t old_eax=eax, old_ecx=ecx, old_edx=edx, old_flags=g_eflags;
+        memcpy(previous_retry,(const void *)XBOX_PTR(0x160AAE0),sizeof(previous_retry));
+        g_ebp=g_seh_ebp=ebp;
+        PUSH32(esp,0x160AAE0); PUSH32(esp,0); sub_00079220(); esp+=4;
+        story_store_checkpoint((const void *)XBOX_PTR(0x160AAE0));
+        memcpy((void *)XBOX_PTR(0x160AAE0),previous_retry,sizeof(previous_retry));
+        eax=old_eax; ecx=old_ecx; edx=old_edx; g_eflags=old_flags;
+    }
+    g_ebp = ebp; /* frame stays current across calls */
+    g_seh_ebp = ebp;
+    {
+        /* Move the displayed rig and its attached equipment only for this draw. */
+        float original_world[16];
+        uint32_t wardrobe_actor = recomp_wardrobe_transform_player(original_world);
+        PUSH32(esp, 0x000549B8u); RECOMP_ABI_CALL(0x00037580u, sub_00037580);
+        if (wardrobe_actor) recomp_wardrobe_restore_player(wardrobe_actor, original_world);
+    }
+@@ 42206 -0 +2 @@
+    /* First-run defaults. Loading OPTIONS.DAT restores the player's choice. */
+    MEM32(0x163C6F4) = recomp_vibration_preference(1);
+@@ 42585 -0 +1 @@
+    story_seed_plus();
+@@ 42591 -0 +1 @@
+    if (story_remember_entry((void *)XBOX_PTR(0x160AAE0))) MEM32(0x1634BF8)|=0x4000;
+@@ 43206 -0 +4 @@
+    /* The old world has been released. A new boss can now use the same
+       fresh-map path as Chapter Select without visiting the story sequencer. */
+    survival_leave();
+    if (boss_rush_leave()) goto loc_0005535F;
+@@ 43280 -0 +1 @@
+    if (story_begin_requested()) goto loc_0005535F;
+@@ 43916 -0 +8 @@
+    /* Chapter Select, checkpoints and retail saves converge on this map load.
+       Use retail's story-mode initializer when returning from an arcade match. */
+    if ((MEM32(0x1634BF8) & 0x80u) && (MEM32(0x165A08C) & 1u)) {
+        PUSH32(esp, 0); PUSH32(esp, 0);
+        g_ebp = g_seh_ebp = ebp;
+        PUSH32(esp, 0x000554F1u); RECOMP_ABI_CALL(0x00012260u, sub_00012260);
+        esp += 8;
+    }
+@@ 43983 -0 +22 @@
+    story_level_started();
+    if (boss_rush_active()) {
+        /* Register one set of permanent, single-use drops with the retail
+           pickup manager after map initialization. Never run on resume. */
+        unsigned count;
+        const BossRushPickup *drops=boss_rush_pickups(&count);
+        const uint32_t saved_eax=eax, saved_ecx=ecx, saved_edx=edx, saved_flags=g_eflags;
+        for (unsigned i=0;i<count && MEM16(0x1620E20)<100;++i) {
+            PUSH32(esp, 5); /* collection radius */
+            PUSH32(esp, 0); /* no expiry */
+            PUSH32(esp, drops[i].quantity);
+            PUSH32(esp, drops[i].item);
+            esp-=12;
+            MEMF(esp)=drops[i].x;
+            MEMF(esp+4)=drops[i].y;
+            MEMF(esp+8)=drops[i].z;
+            g_ebp=g_seh_ebp=ebp;
+            PUSH32(esp, 0x00055552u); RECOMP_ABI_CALL(0x000568B0u, sub_000568B0);
+            esp+=28;
+        }
+        eax=saved_eax; ecx=saved_ecx; edx=saved_edx; g_eflags=saved_flags;
+    }
+@@ 46739 -0 +5 @@
+    /* The Extras tour has no inventory. Decline both map-placed items and
+       later script drops before the pickup manager claims a slot or model. */
+    if (story_museum_active() && MEM32(0x163C6DC)==2 && !(MEM32(0x165A08C)&1)) {
+        eax=0; esp+=4; return;
+    }
+@@ 47377 -0 +3 @@
+    /* Only the injection below has the pickup manager's entry as the
+       return address. The 0x3c frame precedes it and the seven arguments. */
+    survival_scroll_allocated(edi,MEM32(esp+0x3C)==0x00057490u);
+@@ 48187 -0 +1 @@
+    story_weapon_upgraded(LO16(edi));
+@@ 48217 -0 +1 @@
+    if (story_duplicate_weapon(LO16(edi), 0)) goto loc_000571E3;
+@@ 48813 -0 +1 @@
+    if (story_duplicate_spell(eax)) goto loc_00057487;
+@@ 48942 -0 +20 @@
+    /* Drain before iteration. A scroll can itself cause several kills
+       while this manager is consuming a pickup. */
+    if (MEM8(0x165A08C)&1) {
+        SurvivalScroll scroll;
+        if (survival_take_scroll(&scroll)) {
+            const uint32_t saved_eax=eax, saved_ecx=ecx, saved_edx=edx, saved_flags=g_eflags;
+            PUSH32(esp, 5);
+            PUSH32(esp, SURVIVAL_SCROLL_TICKS);
+            PUSH32(esp, 1);
+            PUSH32(esp, scroll.item);
+            esp-=12;
+            MEMF(esp)=scroll.x;
+            MEMF(esp+4)=scroll.y;
+            MEMF(esp+8)=scroll.z;
+            g_ebp=g_seh_ebp=ebp;
+            PUSH32(esp, 0x00057490u); RECOMP_ABI_CALL(0x000568B0u, sub_000568B0);
+            esp+=28;
+            eax=saved_eax; ecx=saved_ecx; edx=saved_edx; g_eflags=saved_flags;
+        }
+    }
+@@ 49189 -0 +4 @@
+    /* Leave the one-use healing supply on the floor until Ash needs it. */
+    if (MEM16(esi+0xA0)==370 && survival_block_health()) goto loc_0005766D;
+    if (MEM16(esi+0xA0)==370 && boss_rush_active() &&
+        MEM16(MEM32(0x1619BDC)+0x110)>=MEM16(MEM32(0x1619BD8)+0xFC)) goto loc_0005766D;
+@@ 49239 -1 +4 @@
+    if (survival_is_drop(esi-76))
+        MEM16(esi+0xA2)=survival_scroll_age(esi-76);
+    else
+        MEM16(esi + 0xA2) = MEM16(esi + 0xA2) + 1;
+@@ 49338 -0 +1 @@
+    if (story_duplicate_weapon(edi, MEM16(esi + 0xA6))) goto loc_00057A31;
+@@ 49761 -0 +1 @@
+    if (survival_is_drop(esi-76) && survival_cast_boost(edi)) goto loc_00057AFE;
+@@ 50203 -1 +2 @@
+    eax = story_quest_item(MEM32(esp + 4));
+    if (eax==0xFFFFu) goto loc_00057E91;

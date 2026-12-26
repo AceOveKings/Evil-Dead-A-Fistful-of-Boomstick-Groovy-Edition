@@ -1,0 +1,80 @@
+EVIL DEAD LAUNCHER
+Windows x64   /   RC3
+
+1. Extract this whole ZIP into a writable folder, such as C:\Games\Evil Dead.
+   Leave the Data folder together with Evil Dead Launcher.exe.
+2. Open Evil Dead Launcher.exe. Choose Select ISO for an Xbox ISO or XISO,
+   or Select Folder for extracted Xbox files containing Default.xbe.
+   You can also drop the file or folder onto the Boomstick tab.
+3. Wait for setup to finish, then choose Play Game.
+
+The Windows launcher works offline. No Python installation, extra extractor,
+disc mounting, sign-in or developer tools are required. Allow at least 6 GB
+for imported files. Setup may take several minutes. Your original game
+files stay where they are. Future launches use the installed copy.
+
+Use an original Xbox copy of Evil Dead: A Fistful of Boomstick, title ID
+5451000B, matching the supported revision described in Data\Source.zip.
+Use 64-bit Windows 10 or 11 with Direct3D 11, Media Foundation, standard
+Windows fonts and .NET Framework 4.7.2 or later. Windows N editions need
+the Windows media components.
+
+Options shares the game's display, graphics, audio, control and interface
+preferences. Save changes applies them on the next game launch. Cancel
+discards edits, including music previews. Reset affects the current section.
+Under Audio, set Ashley voice to Ash to hear his original lines while
+wearing the Ashley K. Williams outfit. The default is Ashley.
+Under Display, Movie framing offers Fit for the full picture or Fill to
+crop the edges on screens with a different aspect ratio.
+
+Launcher music has its own volume and pauses during play and when minimized.
+After Midnight is included. Dearborn and Museum use the imported Xbox files.
+
+Keyboard and mouse
+Maximize or restore with the square button beside Close, Alt+Enter,
+or a double-click on the launcher logo or an empty part of the title bar.
+Tab or arrows move focus, Enter selects and Ctrl+Tab switches games. Press O
+for Options, M for launcher music or F1 for help. Inside Options, use Tab
+to switch sections, arrows to adjust, Ctrl+Enter to save or Esc to cancel.
+
+PlayStation controllers
+Connect a DualShock 4, DualSense or DualSense Edge by USB or Bluetooth.
+The launcher and game switch prompts as you switch controllers. Cross
+selects, Circle goes back, Square toggles launcher music and Triangle opens
+help. Use L1/R1 to switch tabs and Options to open settings or save changes.
+Share (DualShock 4) or Create (DualSense) takes the place of Xbox Back.
+
+If Steam Input or another mapper only presents an Xbox controller, choose
+Options > Controls > Button prompts > PlayStation in the launcher. This
+changes the icons without changing your bindings. Auto is the default.
+
+Controller vibration
+Set Options > Controls > Vibration in the launcher or Options > Vibration
+in the game. Both menus share the same On/Off setting. New profiles start
+with vibration on. Changing the button icons leaves rumble on the active
+Xbox, DualShock 4, DualSense or DualSense Edge controller.
+
+Xbox controller (XInput)
+Move with the D-pad or left stick. A selects, B backs out, X toggles music,
+Y opens help, LB/RB switch games and Menu opens Options.
+During setup, choose a drive and use A to open folders. Select your ISO
+or choose Use this folder where Default.xbe is stored. B goes back,
+LB/RB page through the list and Y closes the browser.
+In Options, LB/RB switch sections, up/down select a setting and left/right
+adjust it. Menu saves and B cancels. Inside Button bindings, LB/RB
+switch columns. Select Done to return to Controls, then save your changes.
+Game remaps never affect navigation in the launcher.
+
+In story cutscenes, hold A or Start on Xbox, Cross or Options on PlayStation,
+or Z or Enter on the keyboard. Release before the ring fills to cancel.
+For pre-rendered movies, tap Start or B (Options or Circle on PlayStation).
+A or Cross also skips the opening logos and demo.
+
+Verify Files checks your installation without a disc. To import again,
+open ? and choose Import again. A previous installation is kept beside
+the new one as a backup. Keep only backups you still need. For a new
+release, extract to a new folder. Saves are kept separately in
+%LOCALAPPDATA%\xboxrecomp. Setup diagnostics are in Data\Setup.log.
+
+Regeneration is a Coming Soon preview. Only Boomstick is playable.
+Credits are in Data\Credits.md. The project source is in Data\Source.zip.

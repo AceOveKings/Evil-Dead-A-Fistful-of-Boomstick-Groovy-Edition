@@ -1,0 +1,186 @@
+@@ 8 -0 +9 @@
+#include "achievements.h"
+#include "jason_arcade.h"
+#include "ash_sword.h"
+#include "player_controls.h"
+#include "story_progress.h"
+#include "boss_rush.h"
+#include "survival.h"
+#include "survival_music.h"
+#include "scene_visibility.h"
+@@ 9 -0 +1 @@
+#include <string.h>
+@@ 884 -0 +2 @@
+    /* Preserve the score and kill counters. Only Arcade queues floating awards. */
+    if (!(MEM8(0x165A08C)&1) || survival_active() || boss_rush_active()) goto loc_00011397;
+@@ 983 -1 +2 @@
+    /* Also suppress leftover awards when changing modes from the results menu. */
+    SET_LO8(eax, (survival_active() || boss_rush_active()) ? 0 : MEM8(0x165A08C));
+@@ 1748 -0 +3 @@
+    /* The original victim argument is above 12 local bytes, saved EBX
+       and the return address. Queue only a confirmed Arcade kill. */
+    if (MEM8(0x165A08C)&1) survival_scored_kill(MEM32(esp + 0x14));
+@@ 2842 -0 +1 @@
+    if (survival_active()) goto loc_00011E6A;
+@@ 3074 -0 +1 @@
+    if (recomp_jason_arcade) strcpy((char *)XBOX_PTR(esp + 0x28), "MAPS\\JASON.TXT");
+@@ 3760 -0 +10 @@
+    if (survival_active()) goto loc_00012433; /* No Arcade countdown. */
+    if (recomp_jason_arcade) {
+        recomp_jason_advance_clock(MEMF(0x1628150));
+        if (!MEM32(0x165A040) && MEM16(0x165A09C)) {
+            MEM32(0x165A040) = 3;
+            MEM8(0x165A074) = 0;
+            achievements_crystal_lake_clear();
+        }
+        goto loc_00012433;
+    }
+@@ 6392 -0 +1 @@
+    if (recomp_jason_arcade || survival_active()) { esp += 4; return; } /* clock and its HUD label */
+@@ 6475 -0 +1 @@
+    if (recomp_jason_arcade) { esp += 4; return; } /* arcade score */
+@@ 6486 -0 +3 @@
+    /* Survival has a compact host HUD. Skip the Arcade score before
+       pushing any of its font arguments onto the guest stack. */
+    if (survival_active()) goto loc_00013581;
+@@ 6557 -0 +1 @@
+    if (recomp_jason_arcade || survival_active()) { esp += 4; return; } /* remaining wave count */
+@@ 6682 -0 +1 @@
+    if (survival_active()) { survival_finish(0); goto loc_000136E7; }
+@@ 6727 -0 +7 @@
+    /* A normal retry reuses the old map and its result flag. Re-enter the
+     * stage setup path so Crystal Lake rebinds its mission and opening. */
+    if (recomp_jason_arcade) {
+        MEM8(0x165A074) = 0;
+        MEM32(0x1636A8C) = 0;
+        goto loc_00013841;
+    }
+@@ 6750 -0 +6 @@
+    if (recomp_jason_arcade || survival_active()) {
+        /* No stage list belongs to this one-off fight. Use the same exit
+         * as backing out of the retail stage list to the area picker. */
+        MEM32(0x16015C) = 0x17;
+        MEM32(0x1628158) = 1;
+    }
+@@ 6759 -0 +3 @@
+    /* The lake has no stage score. Keep the separate clear achievement and
+     * use the native retry dialog without updating Dearborn's leaderboard. */
+    if (recomp_jason_arcade || survival_active() || achievements_assisted()) goto loc_00013645;
+@@ 6774 -0 +6 @@
+    {
+        unsigned map = MEM8(0x165A090), stage = MEM8(0x165A091);
+        if (map < 6 && stage < 5)
+            achievements_arcade_clear(map, stage, MEM32(0x165A080),
+                                      MEM32(0x1659128 + map * 0x2AC + stage * 0x2C));
+    }
+@@ 12800 -0 +6 @@
+    /* Only the adaptive score is replaced. Leave the native effects update,
+       including weapon and monster voices, on its normal frame path. */
+    if (survival_music_step(MEM8(0x163C6F9), MEM32(0x163D21C)!=0 || survival_reading())) {
+        esp += 4;
+        return;
+    }
+@@ 12909 -0 +5 @@
+    /* The campaign keeps the museum silent until its first encounter. The
+       Extras tour has no encounter. Keep the native pause and exit states. */
+    const int museum_tour = story_museum_active() && MEM32(0x163C6DC) == 2 &&
+                            MEM32(0x1657E60) && MEM32(0x1657E90);
+    if (museum_tour && (esi == 3 || esi == 4)) goto loc_00015CAB;
+@@ 13093 -0 +1 @@
+    if (museum_tour) goto loc_00015DA3; /* queue the score without the silent lead-in */
+@@ 13196 -0 +7 @@
+    if (museum_tour) {
+        /* Intensity 1 is L3_Qt_a. Use the game's playlist, looping and Music
+           Volume, without switching to combat cues or restarting on each tick. */
+        eax = MEM32(esp + 0x10); /* previous intensity */
+        ecx = MEM32(0x1657F40) = 1;
+        goto loc_00015F76;
+    }
+@@ 14929 -0 +1 @@
+    if (recomp_sword_sound(eax, ecx, MEM32(esp+0x10))) goto loc_00016815;
+@@ 20427 -0 +1 @@
+    if (recomp_sword_quiet_motor()) goto loc_00018D74; /* native stop of the existing motor voice */
+@@ 21439 -0 +1 @@
+    if (recomp_sword_quiet_motor()) goto loc_00018D74; /* native stop of the existing motor voice */
+@@ 22419 -0 +1 @@
+    if (recomp_sword_quiet_motor()) goto loc_00018D74; /* native stop of the existing motor voice */
+@@ 48008 -1 +1 @@
+    MEM32(0x16040A8) = story_equipment_slot(4);
+@@ 48939 -1 +1 @@
+    _fa = boss_rush_drop_count(104); _fb = (uint32_t)(0xA) & 0xFFFFu;
+@@ 49431 -1 +1 @@
+    _fa = boss_rush_drop_count(26); _fb = (uint32_t)(5) & 0xFFFFu;
+@@ 49861 -0 +1 @@
+    if (recomp_jason_arcade) recomp_jason_victim_transform(eax);
+@@ 52157 -0 +1 @@
+    recomp_museum_camera(0);
+@@ 52301 -0 +6 @@
+    const int manual_camera = recomp_player_controls_active() && !MEM32(0x163D210) &&
+                              !MEM32(0x16D3EC) && !MEM32(0x1650A80);
+    float follow = MEMF(0x156AA4);
+    float look_x = MEMF(0x160411C), look_y = MEMF(0x1604120);
+    if (manual_camera) recomp_camera_look(&look_x, &look_y);
+    else recomp_reset_camera_tilt();
+@@ 52322 -0 +13 @@
+    if (recomp_museum_camera(1)) {
+        // A first-person eye has no orbit arm. Keep the retail eye-cell lookup
+        // and visibility/projection tail, without publishing an orbit in between.
+        PUSH32(esp, 0);
+        PUSH32(esp, 0x1651DA0);
+        g_ebp = ebp;
+        g_seh_ebp = ebp;
+        PUSH32(esp, 0x00023A8Eu); RECOMP_ABI_CALL(0x00033200u, sub_00033200);
+        esp += 8;
+        MEM32(0x1651E7C) = eax;
+        MEMF(esp + 4) = 0.f;
+        goto loc_00023B05;
+    }
+@@ 52543 -0 +1 @@
+    recomp_reset_camera_tilt(); /* retail recenter / lock-on */
+@@ 52598 -1 +1 @@
+    fp_top() = RECOMP_FP_PC(fp_top() * (manual_camera ? -0.018f : MEMF(0x156E14))); /* gentle strafe follow */
+@@ 52638 -1 +1 @@
+    fp_push(look_x); /* fld float */
+@@ 52640 -1 +1 @@
+    g_fp_cmp = RECOMP_FCMP(fp_top(), manual_camera ? 0.0f : MEMF(0x156B88)); g_fp_cc = RECOMP_FCMP_CC(g_fp_cmp); fp_pop(); /* fcomp dword ptr [0x156b88] */
+@@ 52648 -1 +1 @@
+    fp_push(look_x); /* fld float */
+@@ 52650 -0 +8 @@
+    /* Give a deliberate right-stick orbit ownership of yaw. The strafe
+       follower switches on/off with distance travelled each tick and can
+       otherwise repeatedly countersteer a held turn near that threshold. */
+    if (manual_camera) {
+        const float assist = fmaxf(0.0f, 1.0f - 12.0f * fabsf(look_x));
+        MEMF(0x1651E84) *= assist;
+        MEMF(esp + 0xC) = MEMF(0x1651E84);
+    }
+@@ 52658 -1 +1 @@
+    fp_push(look_x); /* fld float */
+@@ 52660 -1 +1 @@
+    g_fp_cmp = RECOMP_FCMP(fp_top(), manual_camera ? 0.0001f : MEMF(0x156B88)); g_fp_cc = RECOMP_FCMP_CC(g_fp_cmp); fp_pop(); /* fcomp dword ptr [0x156b88] */
+@@ 52935 -1 +3 @@
+    MEMF(esp + 0x10) = look_y;
+    if (manual_camera && !(MEM32(0x1604108) & 0x04000000u))
+        MEMF(esp + 0x10) = recomp_camera_tilt(look_y, MEMF(0x1628150));
+@@ 53187 -0 +1 @@
+    if (manual_camera) follow = recomp_camera_follow(MEMF(0x1628150));
+@@ 53192 -1 +1 @@
+    fp_top() = RECOMP_FP_PC(fp_top() * follow); /* follow collision-adjusted orbit */
+@@ 53196 -1 +1 @@
+    fp_top() = RECOMP_FP_PC(fp_top() * follow); /* follow collision-adjusted orbit */
+@@ 53204 -1 +1 @@
+    fp_top() = RECOMP_FP_PC(fp_top() * follow); /* follow collision-adjusted orbit */
+@@ 53222 -1 +1 @@
+    fp_top() = RECOMP_FP_PC(fp_top() * follow); /* follow collision-adjusted orbit */
+@@ 53317 -0 +2 @@
+    if (story_museum_active())
+        MEM32(0x1651E80) = recomp_museum_visible_sectors(MEM32(0x1651E80));
+@@ 66051 -0 +4 @@
+    /* Shotgun and chainsaw scripts can also ask for a flinch directly. */
+    if (recomp_jason_arcade && (edi == 21 || edi == 88 || edi == 139 ||
+        edi == 140 || edi == 158) &&
+        recomp_jason_resists_hit(esi)) goto loc_00028F5E;
+@@ 67452 -0 +3 @@
+    if (eax == MEM32(0x1619BDC) && (esi == 0x0A || esi == 0x2C || esi == 0x7C) &&
+        MEMF(0x1604114) == 0.0f && MEMF(0x1604118) == 0.0f && recomp_player_controls_active())
+        esi = recomp_ground_stop(ecx, esi);

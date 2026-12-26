@@ -1,0 +1,52 @@
+@@ 8 -0 +2 @@
+#include "frontend_settings.h"
+#include "survival.h"
+@@ 9 -0 +5 @@
+#include <stdio.h>
+#include <stdlib.h>
+extern void recomp_play_story_intro(const char *guest_path);
+extern void recomp_extend_town_horizon(void *graphics, uint32_t bytes);
+extern void recomp_museum_graphics(void *graphics, uint32_t bytes);
+@@ 7369 -0 +3 @@
+    recomp_extend_town_horizon((void *)XBOX_PTR(MEM32(esp + 0x10)), MEM32(esp + 0x28));
+    recomp_museum_graphics((void *)XBOX_PTR(MEM32(esp + 0x10)), MEM32(esp + 0x28));
+    survival_graphics((void *)XBOX_PTR(MEM32(esp + 0x10)), MEM32(esp + 0x28));
+@@ 10594 -0 +3 @@
+    recomp_extend_town_horizon((void *)XBOX_PTR(MEM32(0x13703AC)), MEM32(0x13703B4));
+    recomp_museum_graphics((void *)XBOX_PTR(MEM32(0x13703AC)), MEM32(0x13703B4));
+    survival_graphics((void *)XBOX_PTR(MEM32(0x13703AC)), MEM32(0x13703B4));
+@@ 11133 -0 +2 @@
+    /* The world lens and the CPU screen projection must describe the same frustum. */
+    const float display_aspect = recomp_frontend_aspect();
+@@ 11141 -1 +1 @@
+    MEMF(esp + 0x24) = display_aspect;
+@@ 11187 -1 +1 @@
+    MEMF(esp + 0x24) = (4.0f / 3.0f) / display_aspect;
+@@ 25995 -0 +25 @@
+    /* The game's XMV decoder currently uploads an all-black YUY2 surface on
+     * this host. Allow a user-controlled skip while preserving the original
+     * guest cleanup and the caller's normal "video finished" transition. */
+    static int skip_xmv = -1;
+    if (skip_xmv < 0) {
+        const char *setting = getenv("RECOMP_SKIP_XMV");
+        skip_xmv = setting && *setting && *setting != '0';
+        fprintf(stderr, "[XMV-SKIP] sub_000C4620 reached; enabled=%d setting=%s\n",
+                skip_xmv, setting ? setting : "<unset>");
+        fflush(stderr);
+    }
+    if (skip_xmv) {
+        fprintf(stderr, "[XMV-SKIP] bypassing intro update and closing guest decoder\n");
+        fflush(stderr);
+        PUSH32(esp, 0x000C4620u);
+        g_ebp = ebp;
+        g_seh_ebp = ebp;
+        RECOMP_ABI_CALL(0x000C4910u, sub_000C4910);
+        eax = 1;
+        g_ebp = ebp;
+        g_seh_ebp = ebp;
+        esp += 4;
+        return;
+    }
+
+@@ 26485 -0 +1 @@
+    recomp_play_story_intro((const char *)XBOX_PTR(edi));

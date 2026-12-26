@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.asf binary
+*.akv binary
+*.png binary
+*.dds binary
+*.webp binary
+*.wav binary
+*.obj binary
+*.edits text eol=lf
+*.cs text eol=lf

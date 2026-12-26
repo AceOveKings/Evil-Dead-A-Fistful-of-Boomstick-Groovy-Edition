@@ -1,0 +1,38 @@
+@@ 8 -0 +6 @@
+#include "survival.h"
+#include "cheat_codes.h"
+#include "achievements.h"
+#include "story_progress.h"
+#include "../../debug_menu.h"
+#include "../../ash_sword.h"
+@@ 2665 -1 +1 @@
+    SET_LO8(eax, story_book_available(MEM8(0x1628D9F)));
+@@ 15749 -0 +3 @@
+    /* Scripted exits can finish a chapter directly when Ash enters them. */
+    if (!(MEM32(0x165A08C) & 1))
+        achievements_campaign_clear((const char *)XBOX_PTR(0x163E5A0));
+@@ 67372 -0 +1 @@
+    if (recomp_debug_cheats() & CHEAT_MAGIC) goto loc_000A24F3;
+@@ 68915 -0 +1 @@
+    if (recomp_debug_cheats() & CHEAT_MAGIC) goto loc_000A2D7B;
+@@ 74594 -0 +5 @@
+    /* The hand already passed the retail ownership check. Let an equipped
+     * ammo weapon use the normal successful shot path even with an empty clip.
+     * Do this before retail removes the last single-use projectile. */
+    if ((cheat_free_ammo(recomp_debug_cheats(),eax) || survival_free_ammo()) && (MEM32(0x162A90 + 80u * eax) & 8u))
+        goto loc_000A4FEF;
+@@ 74693 -0 +1 @@
+    survival_extra_shell(esi >> 4);
+@@ 74727 -0 +1 @@
+    survival_extra_shell(esi >> 4);
+@@ 74762 -0 +1 @@
+    survival_extra_shell(esi >> 4);
+@@ 74833 -0 +2 @@
+    /* Report this owned ammo weapon ready to the action selector. */
+    if (cheat_free_ammo(recomp_debug_cheats(),eax) || survival_free_ammo()) goto loc_000A5097;
+@@ 76562 -0 +1 @@
+    if (cheat_free_ammo(recomp_debug_cheats(),MEM32(0x16040A4)) || survival_free_ammo()) goto loc_000A5EBF;
+@@ 77510 -0 +3 @@
+    /* Only the chainsaw's wrist exhaust reaches this branch. The weapon's
+     * native countdown and all other particle emitters run independently. */
+    if (story_museum_active() || recomp_sword_equipped()) goto loc_000A6720;

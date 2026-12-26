@@ -1,0 +1,55 @@
+@@ 8 -0 +2 @@
+#include "ash_voice.h"
+#include "platform/host_time.h"
+@@ 20113 -0 +1 @@
+    recomp_ash_voice_route(ecx);
+@@ 21084 -0 +3 @@
+    /* A synchronous bank stop can retire a neighbour before its pending
+     * idle callback unlinks it. A retired handle (0xffff) is the end of
+     * the voice chain, never an index into the 256-entry VP table. */
+@@ 21085 -0 +1 @@
+    if (!edi || edi > 3) goto loc_001337B0;
+@@ 21091 -0 +1 @@
+    if (eax >= 256) goto loc_001337B0;
+@@ 21109 -0 +1 @@
+    if (edi >= 256) goto loc_001337D1;
+@@ 21158 -0 +5 @@
+    if (edx >= 256) {
+        MEM32(ebp - 8) += 2;
+        if (++MEM32(ebp - 12) < ZX8(MEM8(esi + 0x64))) goto loc_0013382C;
+        goto loc_00133871;
+    }
+@@ 24082 -0 +16 @@
+static int stopped_sound_voices(uint32_t sound)
+{
+    /* DirectSound's VP allocation contains up to three handles before the
+     * flags at +0x12. The VP clears ACTIVE when VOICE_OFF has taken effect. */
+    uint32_t table = MEM32(0x14E3F0);
+    unsigned count = MEM8(sound + 0x64);
+    if (!table || !count || count > 3 || (MEM16(sound + 0x12) & 0x8001) != 0x8001)
+        return 0;
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned handle = MEM16(sound + 0x0C + i * 2);
+        if (handle >= 256 || (MEM32(table + handle * 0x80 + 0x54) & (1u << 21)))
+            return 0;
+    }
+    return 1;
+}
+
+@@ 24084 -0 +1 @@
+    uint64_t wait_started = 0;
+@@ 24105 -0 +14 @@
+    /* Synchronous Stop can hold the game thread during a bank unload.
+     * Give the idle interrupt a chance to finish, then use DirectSound's
+     * synchronized retirement routine if all its hardware voices are idle.
+     * Live voices still follow the original timeout and completion path. */
+    if (!wait_started)
+        wait_started = xbox_HostNowNs();
+    xbox_HostSleepNs(500000);
+    if (xbox_HostNowNs() - wait_started >= 2000000 && stopped_sound_voices(esi)) {
+        ecx = esi;
+        g_ebp = ebp;
+        g_seh_ebp = ebp;
+        PUSH32(esp, 0x0013465Eu); RECOMP_ABI_CALL(0x00133945u, sub_00133945);
+        goto loc_0013465E;
+    }

@@ -1,0 +1,215 @@
+// Compile alongside the launcher with /main:LauncherTests. No game files needed.
+using System;
+using System.IO;
+using System.Drawing;
+using System.Windows.Forms;
+using EvilDead;
+
+class LauncherTests {
+    const int A=0x1000,B=0x2000,X=0x4000,Y=0x8000,Start=16,LB=256,RB=512,Right=8,Left=4,Down=2,Up=1;
+    static void Check(bool value,string test){if(!value)throw new Exception(test);}
+    static void Tap(Launcher app,params int[] buttons){
+        foreach(int key in buttons){app.PadInput(key);app.PadInput(0);}
+    }
+    static void Click(Options view,int x,int y){
+        var p=new Point(x,y);view.Down(p);view.Up(p);
+    }
+    static void ControllerGlyphs(string dir){
+        // All 16 binding rows must remain usable before the disc import.
+        if(File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,@"Data\bin\boomstick_pad.dll"))){
+            Check(Controller.Available,"native controller reader");
+            using(var cross=Controller.Symbol(0))Check(cross!=null && cross.Width==128,"shared Cross icon");
+        }
+        PadArt.Load(dir);
+        Check(Enum.GetValues(typeof(PadButton)).Length==Settings.DefaultMap.Length,"button count");
+        using(var canvas=new Bitmap(160,50))
+        using(var g=Graphics.FromImage(canvas)){
+            Art.Quality(g);
+            foreach(int kind in new[]{Controller.Xbox,Controller.DualShock,Controller.DualSense}){
+            PadArt.Select(0,kind);
+            foreach(PadButton key in Enum.GetValues(typeof(PadButton))){
+                g.Clear(Color.Transparent);
+                PadArt.Binding(g,key,80,25);
+                using(var m=g.Transform)Check(m.IsIdentity,"transform after "+key);
+                int ink=0;
+                for(int y=0;y<canvas.Height;y++)for(int x=0;x<canvas.Width;x++){
+                    if(canvas.GetPixel(x,y).A<40)continue;
+                    Check(x>13 && x<147 && y>3 && y<47,"button bounds "+key);
+                    ++ink;
+                }
+                Check(ink>160,"empty button "+key);
+            }
+            Check(PadArt.Label(PadButton.Back)==(kind==3?"Create":kind==2?"Share":"Back"),"controller back");
+            }
+            PadArt.Select(2,Controller.Xbox);
+            Check(PadArt.Label(PadButton.LT)=="L2" && PadArt.Label(PadButton.RB)=="R1" &&
+                  PadArt.Label(PadButton.Start)=="Options" && PadArt.Label(PadButton.LS)=="L3","PS override");
+            PadArt.Select(1,Controller.DualSense);
+            Check(PadArt.Label(PadButton.B)=="B" && PadArt.Label(PadButton.RT)=="RT","Xbox override");
+            PadArt.Select(0,0);
+        }
+    }
+    static void WindowControls(){
+        using(var app=new Launcher())
+        using(var canvas=new Bitmap(1,1))
+        using(var g=Graphics.FromImage(canvas)){
+            foreach(var size in new[]{new Size(1120,702),new Size(960,540),new Size(1024,768),
+                                       new Size(1920,1032),new Size(3440,1440),new Size(3840,2160)}){
+                var view=new Viewport(size);
+                g.ResetTransform();
+                view.Apply(g);
+                using(var transform=g.Transform){
+                    // Map two fixed content controls through the actual drawing transform.
+                    var points=new[]{new PointF(161,517),new PointF(808,305)};
+                    transform.TransformPoints(points);
+                    Check(app.Box(Launcher.Hit.Primary).Contains(view.Local(Point.Round(points[0]))),"scaled play");
+                    var slider=view.Local(Point.Round(points[1]));
+                    Check(Math.Abs(slider.X-808)<=1 && Math.Abs(slider.Y-305)<=1,"scaled slider");
+                }
+            }
+            app.ClientSize=new Size(1200,680);
+            var frame=new Viewport(app.ClientSize).Frame;
+            var min=app.Box(Launcher.Hit.Minimize);
+            var max=app.Box(Launcher.Hit.Maximize);
+            var close=app.Box(Launcher.Hit.Close);
+            Check(frame.Contains(max) && min.Right<=max.Left && max.Right<=close.Left &&
+                  close.Right==frame.Right-16 && max.Top==frame.Top+18,"window buttons");
+            app.PadInput(0);
+            Tap(app,Left,Left,A);
+            Check(app.WindowState==FormWindowState.Maximized,"maximize via controller");
+            Tap(app,A);
+            Check(app.WindowState==FormWindowState.Normal,"restore without losing focus");
+            Tap(app,Start);
+            app.ActivateHit(Launcher.Hit.Maximize);
+            Check(app.WindowState==FormWindowState.Maximized,"maximize in options");
+            app.ActivateHit(Launcher.Hit.Maximize);
+            Check(app.WindowState==FormWindowState.Normal,"restore in options");
+        }
+    }
+
+    static void GraphicsPresets(string path){
+        var cfg=new Settings(false);
+        Setting preset=cfg.Pages[0][0];
+        Check(preset.Text=="Balanced" && !cfg.Changed,"default preset");
+        var view=new Options(cfg,delegate{},delegate{});
+        Click(view,1038,197);
+        Check(preset.Text=="Ultra" && cfg.Pages[0][2].Value==2160 && cfg.Pages[1][2].Value==16,"Ultra via pointer");
+        cfg.Step(cfg.Pages[1][3],1);
+        cfg.Step(cfg.Pages[0][2],-1);
+        Check(preset.Text=="Custom" && cfg.Pages[0][2].Value==1440 && cfg.Pages[1][3].Value==0,"manual profile");
+        cfg.Step(preset,1);
+        Check(preset.Text=="Original" && cfg.Pages[0][2].Value==480 && cfg.Pages[1][0].Value==0 &&
+              cfg.Pages[1][1].Value==0 && cfg.Pages[1][2].Value==1 && cfg.Pages[1][4].Value==0,"Original");
+        cfg.Step(preset,1);
+        Check(preset.Text=="Low" && cfg.Pages[0][2].Value==720 && cfg.Pages[1][2].Value==2,"Low");
+        cfg.Step(preset,1);
+        Check(preset.Text=="Balanced" && cfg.Pages[1][2].Value==8 && cfg.Pages[1][3].Value==1,"Balanced");
+        Check(cfg.Commit() && !cfg.Changed,"preset save");
+        cfg=new Settings(false);
+        preset=cfg.Pages[0][0];
+        cfg.Step(preset,1);cfg.Step(preset,1);
+        Check(preset.Text=="Custom" && cfg.Pages[0][2].Value==1440 && cfg.Pages[1][3].Value==0 &&
+              cfg.Pages[1][2].Value==16,"restore custom after restart");
+        cfg.Step(cfg.Pages[0][3],1);
+        cfg.Step(preset,-1);
+        Check(preset.Text=="Ultra" && cfg.Pages[0][3].Value==90 && cfg.Commit(),"independent frame rate");
+        Check(new Settings(true).Pages[0][0].Text=="Ultra","reload preset");
+        File.Delete(path);
+    }
+    [STAThread]
+    static void Main(){
+        string dir=Path.Combine(Path.GetTempPath(),"Evil Dead "+"QA "+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        Environment.SetEnvironmentVariable("RECOMP_SAVE_DIR",dir);
+        string path=Path.Combine(dir,"EvilDead-Groovy.ini");
+        try{
+            GraphicsPresets(path);
+            ControllerGlyphs(dir);
+            WindowControls();
+            Settings cfg=new Settings(false);
+            Check(cfg.Track.Choices.Length==1 && cfg.Map==Settings.DefaultMap && cfg.Pages[0][2].Value==1080,"defaults");
+            Check(cfg.Commit() && !File.Exists(path),"no save on open");
+            Check(cfg.Pages[Settings.Controls][4].Text=="On","fresh vibration");
+            string legacyFolder=Path.Combine(dir,"UDATA","5451000b","1A3F1B2E4ADD");
+            Directory.CreateDirectory(legacyFolder);
+            string legacy=Path.Combine(legacyFolder,"OPTIONS.DAT");
+            var oldOptions=new byte[52];
+            File.WriteAllBytes(legacy,oldOptions);
+            Check(new Settings(true).Pages[Settings.Controls][4].Text=="Off","preserve old vibration off");
+            oldOptions[16]=1;
+            File.WriteAllBytes(legacy,oldOptions);
+            Check(new Settings(true).Pages[Settings.Controls][4].Text=="On","preserve old vibration on");
+            File.Delete(legacy);
+            Directory.Delete(legacyFolder);
+            Directory.Delete(Path.Combine(dir,"UDATA","5451000b"));
+            Directory.Delete(Path.Combine(dir,"UDATA"));
+            cfg.Music.Step(1);Check(cfg.Commit() && new Settings(false).Music.Value==0,"first write");
+            File.WriteAllText(path,"[Groovy]\r\nRenderWidth=2560\r\nFrameRate=85\r\nFovOffset=-7\r\nMasterVolume=78\r\n"+
+                "OutputDevice=old-endpoint\r\nButtonMap=bad\r\nUnrelated=Keep\r\n[Other]\r\nCheck=1\r\n");
+            cfg=new Settings(true);
+            Check(cfg.Pages[0][2].Value==1440 && cfg.Pages[0][3].Value==90 && cfg.Pages[0][5].Value==-7,"legacy display");
+            Check(cfg.Pages[2][3].Value==199 && cfg.Map==Settings.DefaultMap,"legacy gain and button map");
+            Check(cfg.Pages[Settings.Audio][7].Text=="Ashley","default Ashley voice");
+            bool? saved=null;int preview=0;
+            var view=new Options(cfg,delegate{preview++;},ok=>saved=ok);
+            Click(view,1039,242);
+            Click(view,703,425);
+            Check(cfg.Pages[0][1].Value==2 && cfg.Pages[0][5].Value==-10,"display pointer");
+            Click(view,156,347);Click(view,1042,255);
+            view.Down(new Point(710,305));view.Move(new Point(914,305));view.Up(new Point(914,305));
+            Check(preview>0 && cfg.Volume.Value==100 && cfg.Track.Value==1,"preview and drag");
+            Click(view,1039,515);
+            Check(cfg.Pages[Settings.Audio][7].Text=="Ash","voice selector pointer");
+            Click(view,787,644);Check(saved==false && !File.ReadAllText(path).Contains("Launcher"),"cancel");
+            using(var app=new Launcher()){
+                app.ready=true;app.PadInput(0);
+                Tap(app,RB,A);Check(app.regen && !app.busy,"Coming Soon stays inactive");
+                Tap(app,LB,Y);Check(app.help && !app.regen,"setup help");
+                Tap(app,B);Check(!app.help,"help back");
+                Tap(app,Start,Down,Down,Right,B);
+                Check(new Settings(true).Pages[0][2].Value==1440,"cancel via B");
+                Tap(app,Start,Down,Down,Left,Down,Right,Down,Right,Down,Right,
+                    RB,Right,RB,Down,Right,Down,Right,Down,Left,Down,Right,Down,Right,
+                    RB,Right,Down,Right,Down,Right,Down,Right,Right,Down,Left,Down,A,Right,RB,Right,B,
+                    RB,Right,Down,Right,Start);
+                cfg=new Settings(true);
+                Check(cfg.Pages[0][2].Value==1080 && cfg.Pages[0][3].Value==120 && cfg.Pages[0][4].Value==1 &&
+                      cfg.Pages[0][5].Value==-6 && cfg.Pages[1][0].Value==0,"pad display + graphics");
+                Check(cfg.Track.Value==1 && cfg.Volume.Value==46 && cfg.Pages[2][3].Value==194 &&
+                      cfg.Pages[2][4].Value==1 && cfg.Pages[2][5].Value==0,"pad audio");
+                Check(cfg.Pages[Settings.Controls][4].Text=="Off","vibration disabled");
+                Check(cfg.Prompts.Value==2 && cfg.Prompts.Text=="PlayStation","controller prompt preference");
+                Check(cfg.Map=="1023456798ABCDEF" && cfg.Pages[3][0].Value==1 && cfg.Pages[3][1].Value==0 && cfg.Pages[3][2].Value==0,"pad remap");
+                Check(cfg.Pages[4][0].Value==125 && cfg.Pages[4][1].Value==1,"pad interface");
+                string text=File.ReadAllText(path);
+                Check(text.Contains("MasterVolume=76") && text.Contains("OutputDevice=old-endpoint") &&
+                    text.Contains("Unrelated=Keep") && text.Contains("Check=1"),"preserve other keys");
+                Tap(app,X);Check(new Settings(true).Music.Value==0,"quick mute");
+                Tap(app,X);Check(new Settings(true).Music.Value==1,"unmute");
+                Tap(app,Start,Up,Left,Left,A,Start);
+                cfg=new Settings(true);
+                Check(cfg.Pages[0][3].Value==60 && cfg.Map=="1023456798ABCDEF" && cfg.Track.Value==1,"per-section reset");
+                cfg.Defaults(Settings.Controls);Check(cfg.Commit() && new Settings(true).Map==Settings.DefaultMap,"restore buttons");
+                Check(new Settings(true).Pages[Settings.Controls][4].Text=="On","restore vibration");
+                Tap(app,Start,RB,RB,Up,Up,Up,Up,Left,Start);
+                Check(new Settings(true).Pages[Settings.Audio][7].Text=="Ash","voice selector saved");
+                Tap(app,Start,RB,RB,Up,Up,Up,Up,Right,B);
+                Check(new Settings(true).Pages[Settings.Audio][7].Text=="Ash","voice selector cancelled");
+                Tap(app,Start,RB,RB,Up,Up,Up,Up,Up,Right,Start);
+                Check(new Settings(true).Pages[2][6].Value==0,"reset offline output endpoint");
+                app.ready=false;
+                Tap(app,A,Y,Down,A,B,Start,Down,Right,Start);
+                Check(new Settings(false).Pages[0][1].Value==2,"both controller browsers return to options");
+            }
+            bool closed=false;
+            var browser=new GameBrowser(false,source=>closed=source==null);
+            Check(browser.Selected!=null,"drive list");
+            browser.Key(Keys.End);browser.Key(Keys.Home);browser.Key(Keys.Escape);
+            Check(closed,"browser exit");
+            Console.WriteLine("PASS window controls, scaling, settings, mouse, Xbox navigation, browser, remapping and profile preservation");
+        } finally {
+            if(File.Exists(path))File.Delete(path);
+            Directory.Delete(dir);
+        }
+    }
+}

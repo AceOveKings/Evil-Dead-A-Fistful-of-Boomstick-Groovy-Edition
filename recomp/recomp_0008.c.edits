@@ -1,0 +1,130 @@
+@@ 9 -0 +7 @@
+#include "ash_sword.h"
+#include "ash_forelock.h"
+#include "ash_voice.h"
+#include "jason_arcade.h"
+#include "debug_menu.h"
+#include "player_controls.h"
+#include "story_progress.h"
+@@ 12676 -0 +2 @@
+    const int museum_visitor = story_museum_active();
+    recomp_collect_sword_hands(MEM32(0x13CB558));
+@@ 12743 -0 +49 @@
+    /* Alternate materials use Ash's original skinned strips. Select the
+     * matching group before the retail render queue submits the draw. */
+    uint32_t prop_name = MEM32(eax + 32);
+    const int saw = prop_name == 0x77736863u || prop_name == 0x64647363u || prop_name == 0x776e7363u;
+    if (museum_visitor && (saw || prop_name == 0x6e756773u)) goto loc_000C9FF7; /* stow saw and shotgun */
+    if ((saw || prop_name == 0x6e756773u || prop_name == 0x64726773u) && !recomp_sword_draw(edi, 0)) goto loc_000C9FF7;
+    uint32_t group_count = MEM16(eax + 4);
+    if ((group_count >= 7 && group_count <= 10) || group_count == 14 || (group_count >= 17 && group_count <= 23) || (group_count >= 25 && group_count <= 28) || group_count == 32) {
+        uint32_t material = MEM32(ecx + 4*0x4c + 0x18);
+        uint32_t texture = material ? MEM32(material + 8) : 0;
+        if (texture && MEM32(texture+12) == 0x544e4b41u) {
+            AshCostume outfit = recomp_debug_ash_costume();
+            uint32_t groups = ash_costume_groups(outfit, group_count, recomp_enhanced_art());
+            if (museum_visitor && esi == 0) recomp_museum_body(edi);
+            if (!(groups & (1u << esi))) goto loc_000C9FF7;
+            if (museum_visitor && esi == 29) goto loc_000C9FF7;
+            if (esi == 31 && (museum_visitor || !recomp_sword_draw(edi, 2))) goto loc_000C9FF7;
+            if ((esi == 7 || esi == 30 || (group_count == 27 ? esi == 25 : esi == 24)) &&
+                (museum_visitor || !recomp_sword_draw(edi, 1))) goto loc_000C9FF7;
+            if (!museum_visitor && ((outfit == ASH_DOOM && esi == 27) || (esi >= 8 && esi < 10))
+                && recomp_sword_draw(edi, 1)) goto loc_000C9FF7;
+            if (esi == 2 || esi == 12 || esi == 16 || esi == 19 || ((group_count == 26 || group_count == 28 || group_count == 32) && esi == 25)) {
+                if (museum_visitor) goto loc_000C9FF7; /* head, including alternative hair */
+                extern void recomp_animate_ash_mouth(void *, unsigned, int, int);
+                uint32_t group = ecx + esi*0x4c, stream = MEM32(group+64);
+                uint32_t buffer = MEM32(stream+4);
+                uint32_t data = (MEM32(buffer+4) & 0x0fffffffu) | 0x80000000u;
+                recomp_animate_ash_mouth((void *)XBOX_PTR(data + MEM32(group+68)*44),
+                    MEM32(group+4), esi, MEM32(0x163d21c) != 0);
+                if ((group_count == 26 || group_count == 28 || group_count == 32) && esi == 25 && outfit == ASH_S_MART) {
+                    uint32_t world = MEM32(edi), bones = MEM32(edi+12);
+                    if (world && bones)
+                        recomp_animate_ash_forelock((void *)XBOX_PTR(data + MEM32(group+68)*44), MEM32(group+4),
+                            (const float *)XBOX_PTR(world), (const float *)XBOX_PTR(bones), MEM32(0x163d21c) != 0);
+                }
+            }
+            if (esi == 4 || (outfit == ASH_DOOM && esi == 26) || (outfit == ASH_ROYAL && esi == 28)) {
+                extern void recomp_animate_ash_cape(void *, unsigned, const float *, const float *, int);
+                uint32_t group = ecx + esi*0x4c, stream = MEM32(group+64);
+                uint32_t buffer = MEM32(stream+4);
+                uint32_t data = (MEM32(buffer+4) & 0x0fffffffu) | 0x80000000u;
+                uint32_t world = MEM32(edi), bones = MEM32(edi+12);
+                if (world && bones)
+                    recomp_animate_ash_cape((void *)XBOX_PTR(data + MEM32(group+68)*44), MEM32(group+4),
+                                            (const float *)XBOX_PTR(world), (const float *)XBOX_PTR(bones),
+                                            MEM32(0x163d21c) != 0);
+            }
+        }
+    }
+@@ 13118 -0 +10 @@
+/* Civil War Showdown can supply NaN sort keys as its opening scene ends.
+ * With unordered x87 comparisons both partition scans stop, swapping the
+ * same pair forever. Order NaNs together below numeric keys on both scans. */
+static int compare_sort_key(double a, double b)
+{
+    if (isnan(a)) return isnan(b) ? 0 : -1;
+    if (isnan(b)) return 1;
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+
+@@ 13191 -1 +1 @@
+    g_fp_cmp = compare_sort_key(fp_top(), MEMF(ebp + 4)); g_fp_cc = RECOMP_FCMP_CC(g_fp_cmp); fp_pop(); /* fcomp dword ptr [ebp + 4] */
+@@ 13238 -1 +1 @@
+    g_fp_cmp = compare_sort_key(fp_top(), MEMF(ebp + 4)); g_fp_cc = RECOMP_FCMP_CC(g_fp_cmp); fp_pop(); /* fcomp dword ptr [ebp + 4] */
+@@ 17381 -1 +5 @@
+    if (CMP_NE(_fa, _fb)) goto loc_000CBB31;
+    /* The level's modal UI pauses the world and its effects separately.
+     * Keep an already playing music stream alive across the inventory and
+     * pause screens. The audio service can then refill the original cue. */
+    if (MEM32(0x163D21C) && MEM32(0x13E85C8)) goto loc_000CBB31;
+@@ 22828 -0 +1 @@
+    if (recomp_jason_arcade && recomp_jason_silent_event(edx)) goto loc_000CD7C1;
+@@ 22935 -0 +11 @@
+    {
+        extern RECOMP_TLS int recomp_auditioning_ash_quip;
+        /* The Downtown bank mixes silent choices into ASH_KILL. For an
+         * explicit audition, select its voiced Downtown take. */
+        if (recomp_auditioning_ash_quip && MEM32(edi+0x84)==0x152D952Bu &&
+            MEM8(edi+0x97)>17 && MEM32(edi+0x7C) &&
+            MEM32(MEM32(edi+0x7C)+17*36+4)==126) {
+            SET_LO8(edx,17);
+            MEM8(esp+0x1C)=17;
+        }
+    }
+@@ 25957 -0 +11 @@
+/* Apply headroom to the tour's quiet cue at stream start and on live slider
+ * changes. Leave the saved Music Volume and the shared stream gain untouched. */
+static uint32_t music_output_volume(uint32_t volume) {
+    const uint32_t quiet = MEM32(0x1657E90);
+    if (story_museum_active() && MEM32(0x163C6DC) == 2 && quiet && MEM32(0x165B5D0) == quiet) {
+        const int32_t level = (int32_t)volume;
+        return (uint32_t)(level > -9200 ? level - 800 : -10000); /* -8 dB */
+    }
+    return volume;
+}
+
+@@ 26023 -1 +1 @@
+    PUSH32(esp, music_output_volume(eax));
+@@ 26650 -0 +5 @@
+    /* A save or slow frame can drain the three submitted music packets.
+     * DirectSound accepts new packets on a starved stream. Keep the active
+     * cue and its disc cursor and let the usual file/packet pump refill it. */
+    if (MEM32(0x13E85C8) && MEM32(0x13E85A0) && MEM32(0x13E85A4))
+        goto loc_000CE8FB;
+@@ 26983 -1 +1 @@
+    PUSH32(esp, music_output_volume(eax));
+@@ 28037 -0 +1 @@
+    recomp_ash_bank_loaded(edi);
+@@ 28650 -0 +1 @@
+    recomp_ash_bank_loaded(edi);
+@@ 32599 -0 +1 @@
+    recomp_ash_voice_source(esi);
+@@ 32604 -0 +1 @@
+    recomp_ash_voice_source(0);
+@@ 32794 -0 +1 @@
+    recomp_ash_voice_source(esi);
+@@ 32799 -0 +1 @@
+    recomp_ash_voice_source(0);
