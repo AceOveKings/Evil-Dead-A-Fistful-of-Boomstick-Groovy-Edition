@@ -14,7 +14,7 @@ The original campaign, Arcade challenges, and everything that made Boomstick so 
 - 86 achievements and 11 playable outfits, including several familiar faces from outside the Evil Dead universe.
 - Higher resolutions, widescreen support, increased framerates, and optional graphical enhancements.
 - Improved controls, target switching, and customizable button bindings.
-- An interactive, early-2000s-style cheat magazine. Because every good game from 200s deserves cheat codes.
+- An interactive, early-2000s-style cheat magazine. Because every good game from the 2000s deserves cheat codes.
 
 # Ashley Williams (from Army of Darkness Volume 3) also appears and has her own voice! The voice is temporary and there's a toggle in the launcher settings to use the temporary voice or Ash's voice. The VA I have for her hasn't been able to record her lines so we still have the temporary lines as an option for people!
 The Evil Dead Launcher is also being developed with support for Evil Dead: Regeneration, which is currently a work in progress.
