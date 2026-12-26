@@ -49,6 +49,37 @@ class LauncherTests {
             PadArt.Select(0,0);
         }
     }
+    static void LauncherTitles(){
+        // The new titles share space with the import prompt on one tab and
+        // the Coming Soon stamp on the other. Check both drawing paths.
+        foreach(float scale in new[]{.75f,1f,2.25f})
+        using(var b=new Bitmap((int)(540*scale),(int)(450*scale)))
+        using(var g=Graphics.FromImage(b)){
+            Art.Quality(g);
+            g.ScaleTransform(scale,scale);
+            foreach(bool regen in new[]{false,true}){
+                g.Clear(Color.Transparent);
+                TitleArt.Header(g);
+                TitleArt.Draw(g,regen);
+                int header=0,main=0,subtitle=0,edition=0;
+                for(int y=0;y<450;y+=2)for(int x=0;x<540;x+=2){
+                    var c=b.GetPixel((int)(x*scale),(int)(y*scale));
+                    if(c.A<80)continue;
+                    if(y<82){
+                        Check(x>=78 && x<207 && y>=8 && y<46,"launcher header clearance");
+                        ++header;
+                        continue;
+                    }
+                    Check(x>=46 && x<518 && y>=(regen?209:150) && y<411,"title clearance");
+                    if(y<(regen?325:280) && c.R>140 && (regen?c.G>100:c.G<90))++main;
+                    if(y>=(regen?340:288) && y<370 && c.R>160)++subtitle;
+                    if(y>=382 && c.R>160)++edition;
+                }
+                Check(header>120 && main>1200 && subtitle>350,"missing title lettering");
+                Check(regen?edition==0:edition>175,"Groovy Edition is only on Boomstick");
+            }
+        }
+    }
     static void WindowControls(){
         using(var app=new Launcher())
         using(var canvas=new Bitmap(1,1))
@@ -126,6 +157,7 @@ class LauncherTests {
             GraphicsPresets(path);
             ControllerGlyphs(dir);
             WindowControls();
+            LauncherTitles();
             Settings cfg=new Settings(false);
             Check(cfg.Track.Choices.Length==1 && cfg.Map==Settings.DefaultMap && cfg.Pages[0][2].Value==1080,"defaults");
             Check(cfg.Commit() && !File.Exists(path),"no save on open");
@@ -206,7 +238,7 @@ class LauncherTests {
             Check(browser.Selected!=null,"drive list");
             browser.Key(Keys.End);browser.Key(Keys.Home);browser.Key(Keys.Escape);
             Check(closed,"browser exit");
-            Console.WriteLine("PASS window controls, scaling, settings, mouse, Xbox navigation, browser, remapping and profile preservation");
+            Console.WriteLine("PASS window controls, titles, scaling, settings, mouse, Xbox navigation, browser, remapping and profile preservation");
         } finally {
             if(File.Exists(path))File.Delete(path);
             Directory.Delete(dir);

@@ -98,38 +98,6 @@ internal static class Art {
             }
         }
     }
-    static void Wordmark(Graphics g,bool regen) {
-        using (var logo=new Bitmap(930,420,PixelFormat.Format32bppPArgb)){
-            using (var l=Graphics.FromImage(logo)){
-                Quality(l);
-                l.ScaleTransform(2,2);
-                Type(l,"EVIL DEAD","Impact",FontStyle.Regular,new RectangleF(8,6,441,103),
-                    regen?RGB(0xffe6a4):RGB(0xff4c36),regen?RGB(0xb88a49):RGB(0xb21414),RGB(0x240a06),1.9f);
-                Color cream=RGB(0xffefd3), shade=RGB(0xc8baa0);
-                if(regen){
-                    Type(l,"REGENERATION","Georgia",FontStyle.Bold,new RectangleF(10,125,435,39),
-                        RGB(0xffefc8),RGB(0xca914f),RGB(0x201107),1.2f);
-                } else {
-                    Type(l,"A   F I S T F U L   O F","Georgia",FontStyle.Bold,new RectangleF(100,121,255,21),cream,shade,Color.Black,1);
-                    Line(l,shade,1,11,131,82,131);Line(l,shade,1,372,131,445,131);
-                    Type(l,"BOOMSTICK","Georgia",FontStyle.Bold,new RectangleF(7,153,442,49),cream,shade,Color.Black,1.5f);
-                }
-                var previous=l.CompositingMode;
-                l.CompositingMode=CompositingMode.SourceCopy;
-                var random=new Random(130);
-                using (var brush=new SolidBrush(Color.Transparent)){
-                    for(int i=0;i<4130;i++){
-                        float x=random.Next(456),y=random.Next(206);
-                        float d=(float)Math.Pow(random.NextDouble(),5);
-                        l.FillRectangle(brush,x,y,.4f+1.45f*d,.5f+.8f*d);
-                        if(i%64==0)l.FillPolygon(brush,new PointF[]{new PointF(x,y),new PointF(x+.8f,y+1),new PointF(x+random.Next(2,11),y-random.Next(1,8))});
-                    }
-                }
-                l.CompositingMode=previous;
-            }
-            g.DrawImage(logo,52,regen?225:169,465,210);
-        }
-    }
     static void Stamp(Graphics g){
         var s=g.Save();
         g.TranslateTransform(68,469);g.RotateTransform(-5);
@@ -157,7 +125,7 @@ internal static class Art {
             Line(g,RGB(0x333135),1,0,81,frame.Width,81);
             using(var icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath))
                 g.DrawIcon(icon,new Rectangle(25,17,46,46));
-            Type(g,"EVIL DEAD","Georgia",FontStyle.Bold,new RectangleF(80,23,123,18),Paper,Paper,Paper,0);
+            TitleArt.Header(g);
             Caps(g,"L A U N C H E R",81,49,112,10,RGB(0xcbbaaa));
             if(options){
                 Line(g,Fade(Paper,45),1,249,28,249,53);
@@ -170,17 +138,6 @@ internal static class Art {
             using(var outline=new Pen(Fade(Color.White,44)))g.DrawRectangle(outline,0,0,frame.Width-1,frame.Height-1);
         }
         return b;
-    }
-    static void Edition(Graphics g){
-        Color brass=RGB(0xd5a15d);
-        Type(g,"G R O O V Y    E D I T I O N","Georgia",FontStyle.Bold,
-             new RectangleF(146,392,268,18),RGB(0xffe19b),brass,RGB(0x1a0f07),1.2f);
-        using(var b=new SolidBrush(brass))
-        foreach(int sign in new[]{-1,1}){
-            float x=280+sign*151;
-            Line(g,brass,1.25f,x,401,280+sign*218,401);
-            g.FillPolygon(b,new[]{new PointF(x,397),new PointF(x+4,401),new PointF(x,405),new PointF(x-4,401)});
-        }
     }
     // Use one coordinate system for both original crops. The 1038x576
     // picture supplies the hair and window. The 1400x700 picture starts 72
@@ -252,8 +209,8 @@ internal static class Art {
     static void GameBackdrop(Graphics g,Rectangle area,bool regen){
         if(regen)RegenerationBackdrop(g,area);else BoomstickBackdrop(g,area);
         Gradient(g,new RectangleF(area.X,630,area.Width,area.Bottom-630),Fade(Color.Black,0),Fade(Color.Black,210),true);
-        Wordmark(g,regen);
-        if(regen)Stamp(g);else Edition(g);
+        TitleArt.Draw(g,regen);
+        if(regen)Stamp(g);
         int y=regen?191:135;
         Line(g,regen?RGB(0xc0a362):Accent,2,61,y+6,89,y+6);
         Caps(g,"O R I G I N A L   X B O X",102,y,129,11,Paper);
@@ -261,10 +218,11 @@ internal static class Art {
         Caps(g,regen?"2 0 0 5":"2 0 0 3",262,y,40,11,Paper);
         Line(g,Fade(Color.White,40),1,60,630,1060,630);
     }
+    static readonly string BuildLabel="R C  "+typeof(Launcher).Assembly.GetName().Version.Revision;
     internal static void Version(Graphics g){
         Caps(g,"W I N D O W S   x 6 4",897,659,95,10,Dim);
         Fill(g,Fade(Paper,96),1007,657,1,14);
-        Caps(g,"R C  3",1025,659,32,10,Dim);
+        Caps(g,BuildLabel,1025,659,32,10,Dim);
     }
     public static Rectangle TabRect(int i){return i==0?new Rectangle(252,0,276,82):new Rectangle(528,0,212,82);}
     static void OptionsBackdrop(Graphics g,Rectangle area){
