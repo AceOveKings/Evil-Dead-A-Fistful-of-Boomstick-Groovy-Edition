@@ -82,7 +82,7 @@ internal static class Art {
     static void Caps(Graphics g,string text, float x,float y, float width, float height, Color c) {
         Type(g,text,"Segoe UI",FontStyle.Bold,new RectangleF(x,y,width,height),c,c,c,0);
     }
-    static Bitmap Asset(string name) {
+    internal static Bitmap Asset(string name) {
         using (Stream stream=Assembly.GetExecutingAssembly().GetManifestResourceStream(name+".png"))
         using (var image=new Bitmap(stream))return new Bitmap(image);
     }

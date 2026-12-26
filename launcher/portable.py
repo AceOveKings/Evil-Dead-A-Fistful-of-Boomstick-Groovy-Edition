@@ -99,7 +99,7 @@ def build(dest, pad=None):
     args = [compiler, '/nologo', '/target:winexe', '/optimize+', '/platform:x64',
             '/win32manifest:'+str(HERE/'app.manifest'), '/out:'+str(output), '/codepage:65001',
             '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll', '/reference:System.Core.dll']
-    args += ['/resource:'+str(path)+','+path.name for path in sorted((HERE/'art').glob('*.png'))]
+    resources = ['/resource:'+str(path)+','+path.name for path in sorted((HERE/'art').glob('*.png'))]
     with tempfile.TemporaryDirectory() as temp:
         helper = Path(temp)/'make-icon.exe'
         subprocess.run([compiler,'/nologo','/target:exe','/out:'+str(helper),
@@ -113,10 +113,10 @@ def build(dest, pad=None):
             shutil.copyfile(pad,native/pad.name)
         tests = Path(temp)/'launcher-tests.exe'
         subprocess.run([compiler, '/nologo', '/target:exe', '/main:LauncherTests', '/platform:x64',
-                        '/codepage:65001', '/out:'+str(tests), *sources,
+                        '/codepage:65001', '/out:'+str(tests), *resources, *sources,
                         ROOT/'tests/launcher_options.cs'], check=True)
         subprocess.run([tests], check=True, timeout=60)
-        subprocess.run([*args, '/win32icon:'+str(icon), *sources],check=True)
+        subprocess.run([*args, '/win32icon:'+str(icon), *resources, *sources],check=True)
     return output
 
 

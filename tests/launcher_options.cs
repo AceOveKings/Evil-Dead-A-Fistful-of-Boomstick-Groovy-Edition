@@ -1,4 +1,4 @@
-// Compile alongside the launcher with /main:LauncherTests. No game files needed.
+// Compile with the launcher's PNG resources and /main:LauncherTests. No game files needed.
 using System;
 using System.IO;
 using System.Drawing;
@@ -77,6 +77,11 @@ class LauncherTests {
                 }
                 Check(header>120 && main>1200 && subtitle>350,"missing title lettering");
                 Check(regen?edition==0:edition>175,"Groovy Edition is only on Boomstick");
+                if(!regen){
+                    // The shadow just past the final D must stay neutral over the blue backdrop.
+                    var shadow=b.GetPixel((int)(509*scale),(int)(212*scale));
+                    Check(shadow.A>70 && shadow.R<12 && shadow.G<12 && shadow.B<12,"black title shadow");
+                }
             }
         }
     }
