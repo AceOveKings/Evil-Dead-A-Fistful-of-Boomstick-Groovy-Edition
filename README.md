@@ -17,7 +17,7 @@ The original campaign, Arcade challenges, and everything that made Boomstick so 
 - An interactive, early-2000s-style cheat magazine. Because every good game from 2003 deserves cheat codes.
 The Evil Dead Launcher is also being developed with support for Evil Dead: Regeneration, which is currently a work in progress.
 
-# You'll need your own copy of the original Xbox game to play.
+# You'll need your own copy of the original U.S. version of the Xbox game to play.
 
 Groovy Edition is still being worked on, and I plan to continue fixing bugs, improving compatibility, and throwing in some more surprises along the way.
 
