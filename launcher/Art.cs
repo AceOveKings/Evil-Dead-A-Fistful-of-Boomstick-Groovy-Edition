@@ -348,13 +348,28 @@ internal static class Art {
         using (var b = new SolidBrush(ready?RGB(0x8bc09b):RGB(0xd3ac69)))g.FillEllipse(b,61,661,7,7);
         Text(g,text,79,645,750,37,14,Dim,true);
     }
-    public static void Panel(Graphics g,bool drag,string tag,string message){
+    public static void Panel(Graphics g,bool drag,string tag,string message,bool playing,bool padActive){
         using(var shade=new SolidBrush(Fade(Color.Black,182)))g.FillRectangle(shade,g.VisibleClipBounds);
         if(drag){
             Fill(g,RGB(0x131519),249,137,622,428);
             Line(g,Accent,3,249,138,871,138);
             Glyph(g,"iso",560,300,Accent);
             Text(g,"Drop your Xbox ISO or game folder",275,322,570,50,23,Paper,true,true);
+            return;
+        }
+        if(playing){
+            Fill(g,RGB(0x131519),216,200,688,304);
+            Line(g,Accent,3,216,201,904,201);
+            Text(g,"Game help",254,217,390,51,30,Paper,true);
+            Text(g,"Groovy Edition  "+Support.Version,632,225,250,37,16,Dim,true,true);
+            foreach(int y in new[]{274,397})Line(g,RGB(0x393738),1,256,y,864,y);
+            Text(g,"Found a bug?",254,285,386,29,19,Paper,true);
+            Text(g,"Open a GitHub issue and save this session’s logs to a ZIP. Review the ZIP before attaching it. Issues are public.",254,314,383,76,16,Dim);
+            if(padActive && message==""){
+                PadArt.Hint(g,254,448,PadButton.A,"Select");
+                PadArt.Hint(g,380,448,PadButton.B,"Back");
+            }else Text(g,message==""?"Press F1 to return to your game.":message,254,402,383,93,16,
+                       message==""?Dim:RGB(0xf4cf94),message!="");
             return;
         }
         Fill(g,RGB(0x131519),216,88,688,533);

@@ -468,6 +468,14 @@ int main() {
             (model==12 || model==67) ? 4 : (model==55 || model==56) ? 5 : 3;
     }
     using game_audio::eventHash;
+    // The same severed limb can emit every frame outside Survival too.
+    CHECK(!survival_skip_sound(eventHash("BLOOD_SQUIRTS")));
+    CHECK(survival_skip_sound(eventHash("BLOOD_SQUIRTS")));
+    for (int i=0;i<3;++i) {
+        CHECK(!survival_skip_sound(eventHash("LIMB_SPLAT")));
+        CHECK(!survival_skip_sound(eventHash("CHAINSAW_HIT_BODY")));
+        CHECK(!survival_skip_sound(eventHash("SHOTGUN_FIRE")));
+    }
     CHECK(!survival_skip_sound(eventHash("AI_RUN_CONC")));
     CHECK(!survival_skip_sound(eventHash("AI_RUN_CONC")));
     CHECK(survival_begin(6));
@@ -477,7 +485,11 @@ int main() {
     CHECK(mem<uint16_t>(0x165a178)==4 && !survival::activeArena());
     CHECK(!survival_skip_sound(eventHash("AI_RUN_CONC")));
     CHECK(!survival_skip_sound(eventHash("SPELL_LIGHT_M_HIT")));
+    CHECK(!survival_skip_sound(eventHash("BLOOD_SQUIRTS")));
     for (int i=0;i<24;++i) {
+        CHECK(survival_skip_sound(eventHash("BLOOD_SQUIRTS")));
+        CHECK(!survival_skip_sound(eventHash("LIMB_SPLAT")));
+        CHECK(!survival_skip_sound(eventHash("CHAINSAW_HIT_BODY")));
         CHECK(survival_skip_sound(eventHash("AI_WALK_STONE")));
         CHECK(survival_skip_sound(eventHash("BLOODY_FEET")));
         CHECK(survival_skip_sound(eventHash("SPELL_LIGHT_M_HIT")));
@@ -515,7 +527,8 @@ int main() {
         strength=120-int32_t(i);
         survival_tick(1,0);
         if (i==1) CHECK(survival_skip_sound(eventHash("AI_WALK_MUD")));
-        if (i==2) CHECK(!survival_skip_sound(eventHash("AI_RUN_CARPET")) &&
+        if (i==2) CHECK(!survival_skip_sound(eventHash("BLOOD_SQUIRTS")) &&
+                        !survival_skip_sound(eventHash("AI_RUN_CARPET")) &&
                         survival_skip_sound(eventHash("SPELL_LIGHT_M_HIT")));
         if (i==3) CHECK(!survival_skip_sound(eventHash("SPELL_LIGHT_M_HIT")));
         auto buffs=survival::counters();

@@ -62,7 +62,7 @@ void keyboard(unsigned k) {
     case VK_DOWN:execute(south);break;
     case VK_LEFT:execute(west);break;
     case VK_RIGHT:execute(east);break;
-    case VK_ESCAPE:case 'X':case VK_F1:execute(leave);break;
+    case VK_ESCAPE:case 'X':execute(leave);break;
     case VK_BACK:execute(menu.view==View::entry ? erase : leave);break;
     case VK_TAB:execute(read);break;
     case VK_RETURN:execute(menu.view==View::entry ? submit : choose);break;

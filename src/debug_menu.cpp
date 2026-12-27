@@ -49,6 +49,8 @@ extern "C" unsigned xbox_FramebufferClientExtent(void);
 extern "C" unsigned xbox_FramebufferTakeLeftClick(void);
 extern "C" unsigned xbox_FramebufferNextMenuKey(void);
 extern "C" void xbox_FramebufferMenuKeys(int);
+extern "C" int xbox_FramebufferTakeOptionsChange(void);
+extern "C" int xbox_FramebufferRequestLauncher(int padKind);
 
 namespace {
 struct ResolutionPreset { unsigned height; const char *label; };
@@ -98,7 +100,6 @@ std::wstring costumeRequirement(AshCostume outfit, const achievements::CostumePr
     default: return {};
     }
 }
-enum class Move { none, recall, start, station };
 using Point = std::array<float, 3>;
 std::atomic<unsigned> cheats{0}, resolution{2}, frameRate{1};
 std::atomic<bool> fillMovies{false};
@@ -122,12 +123,11 @@ bool swapSticks = false;
 int museumExhibit;
 constexpr bool originalInvertX = true, originalInvertY = true;
 std::atomic<bool> invertCameraX{originalInvertX}, invertCameraY{originalInvertY};
-std::atomic<int> menuShortcut{0};
+unsigned settingsRevision=0;
 // A reference page opened during play uses the stationary world branch.
 // A map selected from Pause still belongs to the native menu.
 std::atomic<bool> quickReference{false};
 std::atomic<int> nativeMenuInput{0};
-thread_local bool mappedStickChord = false;
 unsigned sourceButton(int logical) {
     return static_cast<unsigned>(std::wcschr(defaultMap, buttonMap[logical]) - defaultMap);
 }
@@ -154,15 +154,12 @@ bool matchesFilter(bool unlocked) {
            unlocked == (achievementFilter == AchievementFilter::unlocked);
 }
 int row = 0;
-bool canResize = false, canPace = false, hasStart = false, hasMark = false, outskirts = false;
+bool canResize = false, canPace = false;
 bool miniMap = false;
 bool audioAway = true, gameAway = true;
 GameMap gameMap;
 bool waitForAcceptRelease = false;
 bool waitForStickCenter = false;
-uint32_t resumeActor = 0;
-Point start{}, mark{};
-Move pending = Move::none;
 uint64_t lastPlayable = 0, previewStart = 0, mapInkStart = 0;
 unsigned revision = 0;
 std::atomic<bool> controllerHints{false};
@@ -333,10 +330,20 @@ void filterGameplayPad(XBOX_GAMEPAD *pad) {
         previousDesktopActivity = xbox_FramebufferDesktopActivity();
         setControllerHints(true);
     }
+    // Recognize physical clicks before any gameplay bindings. Once the launcher
+    // opens, swallow both clicks until even the last held stick is released.
+    constexpr WORD sticks = XBOX_GAMEPAD_LEFT_THUMB | XBOX_GAMEPAD_RIGHT_THUMB;
+    static bool launcherHeld = false;
+    const WORD clicks = pad->wButtons & sticks;
+    if (!clicks) launcherHeld = false;
+    if (!launcherHeld && clicks == sticks && (previousActivity & sticks) != sticks &&
+        xbox_FramebufferRequestLauncher(ed_pad_family())) {
+        launcherHeld = true;
+        *pad = {};
+    }
+    if (launcherHeld) pad->wButtons &= ~sticks;
     previousActivity = activity;
     if (visible.load() && page==Page::codes) magazine::physical=*pad;
-    constexpr unsigned chord = XBOX_GAMEPAD_LEFT_THUMB | XBOX_GAMEPAD_RIGHT_THUMB;
-    mappedStickChord = false;
     // Cutscenes use the physical menu buttons, independent of combat
     // bindings. On return, drain them before an attack can be remapped.
     static bool releaseAccept=false,releaseStart=false;
@@ -353,8 +360,7 @@ void filterGameplayPad(XBOX_GAMEPAD *pad) {
         releaseStart=(pad->wButtons & XBOX_GAMEPAD_START)!=0;
         pad->wButtons &= ~XBOX_GAMEPAD_START;
     }
-    if (visible.load() || (!playable() && !story_museum_active()) || !playerHasControl(playerActor()) ||
-        (pad->wButtons & chord) == chord) return;
+    if (visible.load() || (!playable() && !story_museum_active()) || !playerHasControl(playerActor())) return;
     if (swapSticks && !museumExhibit) {
         std::swap(pad->sThumbLX,pad->sThumbRX);
         std::swap(pad->sThumbLY,pad->sThumbRY);
@@ -370,7 +376,6 @@ void filterGameplayPad(XBOX_GAMEPAD *pad) {
         if (i<8) pad->bAnalogButtons[i] = static_cast<BYTE>(pressure);
         else if (pressure>30) pad->wButtons |= static_cast<WORD>(1u << (i-8));
     }
-    mappedStickChord = (pad->wButtons & chord) == chord;
 }
 void saveSetting(const wchar_t *key, const std::wstring &value) {
     if (!settingsPath.empty())
@@ -430,10 +435,10 @@ void loadGraphicsProfile() {
     customGraphics=saved;
 }
 
-void setRenderResolution(unsigned index) {
+void setRenderResolution(unsigned index, bool persist=true) {
     resolution=index;
     const unsigned height=resolutions[index].height;
-    saveSetting(L"RenderHeight",std::to_wstring(height));
+    if (persist) saveSetting(L"RenderHeight",std::to_wstring(height));
     const bool wide=height!=480;
     *guest<uint32_t>(0x163c6e8)=wide;
     auto &flags=*guest<uint32_t>(0x163d224);
@@ -472,7 +477,7 @@ void toggleLighting() {
     manualGraphics();
 }
 
-void readSettings(const wchar_t *settingsDirectory) {
+void initProfile(const wchar_t *settingsDirectory) {
     const wchar_t *overridePath = settingsDirectory ? settingsDirectory : _wgetenv(L"RECOMP_SAVE_DIR");
     const wchar_t *local = _wgetenv(L"LOCALAPPDATA");
     if (!(overridePath && *overridePath) && !local) return;
@@ -482,20 +487,32 @@ void readSettings(const wchar_t *settingsDirectory) {
     survival_init(directory.c_str());
     story_init(directory.c_str());
     settingsPath = directory + L"\\EvilDead-Groovy.ini";
+}
+
+// A save from the launcher applies at the next input poll on the game
+// thread. Never reinitialize the story, achievements or a running wave.
+void readOptions(bool live) {
+    if (settingsPath.empty()) return;
     auto integer = [](const wchar_t *key, int fallback, int low, int high) {
         int value = static_cast<int>(GetPrivateProfileIntW(L"Groovy", key, fallback, settingsPath.c_str()));
         return value >= low && value <= high ? value : fallback;
     };
     const int vsync = integer(L"VSync",-1,0,1);
-    xbox_FramebufferConfigureWindowMode(integer(L"WindowMode",-1,FB_WINDOWED,FB_FULLSCREEN),
-        [](int mode) { saveSetting(L"WindowMode",std::to_wstring(mode)); });
+    const int mode=integer(L"WindowMode",-1,FB_WINDOWED,FB_FULLSCREEN);
+    if (live) {
+        if (mode>=0 && mode!=recomp_window_mode()) xbox_FramebufferRequestWindowMode(mode);
+        if (vsync>=0 && gpu_present_get_vsync()>=0) gpu_present_set_vsync(vsync);
+    } else {
+        xbox_FramebufferConfigureWindowMode(mode,
+            [](int value) { saveSetting(L"WindowMode",std::to_wstring(value)); });
+        if (vsync>=0 && !std::getenv("RECOMP_PRESENT_VSYNC"))
+            _putenv_s("RECOMP_PRESENT_VSYNC",vsync ? "1" : "0");
+    }
     const int savedRate = integer(L"FrameRate", 60, 30, 240);
     const unsigned rateIndex = nearestRateIndex(savedRate);
     frameRate.store(rateIndex);
     if (int(rates[rateIndex]) != savedRate)
         saveSetting(L"FrameRate", std::to_wstring(rates[rateIndex]));
-    if (vsync >= 0 && !std::getenv("RECOMP_PRESENT_VSYNC"))
-        _putenv_s("RECOMP_PRESENT_VSYNC",vsync ? "1" : "0");
     enhancedArt = integer(L"EnhancedArt",1,0,1) != 0;
     showCostumes = integer(L"ShowCostumes",1,0,1) != 0;
     enhancedLighting = integer(lightingKey,1,0,1) != 0;
@@ -510,6 +527,10 @@ void readSettings(const wchar_t *settingsDirectory) {
     reflections.store(integer(L"Reflections",1,0,1) != 0);
     promptMode = integer(L"ButtonPrompts",PROMPT_AUTO,PROMPT_AUTO,PROMPT_PS);
     vibrationPreference = integer(L"Vibration",-1,0,1);
+    if (live && vibrationPreference>=0) {
+        *guest<uint32_t>(0x163c6f4)=vibrationPreference;
+        if (!vibrationPreference) ed_rumble_set(0,0);
+    }
     updatePromptStyle();
     swapSticks = integer(L"SwapSticks",0,0,1) != 0;
     invertCameraX = integer(L"InvertCameraX",originalInvertX,0,1) != 0;
@@ -531,13 +552,21 @@ void readSettings(const wchar_t *settingsDirectory) {
     const int oldWidth = integer(L"RenderWidth",1920,960,3840);
     int height = integer(L"RenderHeight",0,480,2160);
     if (!height) height = oldWidth <= 1280 ? 720 : oldWidth <= 1920 ? 1080 : oldWidth <= 2560 ? 1440 : 2160;
-    for (unsigned i=0; i<std::size(resolutions); ++i)
-        if (resolutions[i].height == height) resolution.store(i);
+    for (unsigned i=0; i<std::size(resolutions); ++i) {
+        if (resolutions[i].height!=height) continue;
+        if (!live) resolution.store(i);
+        else if (canResize && resolution.load()!=i) setRenderResolution(i,false);
+        break;
+    }
     loadGraphicsProfile();
     fillMovies.store(integer(L"FillMovies",0,0,1) != 0);
     wchar_t id[1024]{};
     GetPrivateProfileStringW(L"Groovy",L"OutputDevice",L"",id,static_cast<DWORD>(std::size(id)),settingsPath.c_str());
-    savedDeviceId = id;
+    if (!live || activeDevice.id!=id) savedDeviceId = id;
+    if (live && !*id && !activeDevice.id.empty()) {
+        GameAudioDevice system{L"",L"System default",L""};
+        if (game_audio_select(system)) activeDevice=system;
+    }
 }
 void restoreOutput() {
     if (savedDeviceId.empty()) return;
@@ -1327,6 +1356,7 @@ struct Panel {
 #include "cheat_menu.inc"
 survival::PageInput pageInput;
 survival::Counters survivalStatus;
+bool arcadeClock=false;
 
 // Cache the small cutouts at the HUD scale. Only their opacity changes
 // while playing, so the final second never invalidates the text or the art.
@@ -2000,7 +2030,9 @@ void paintMenus(uint32_t *pixels, unsigned width, unsigned height, bool fading) 
                 if (side>=24) {
                     const int hudWidth = std::min<int>(width, MulDiv(height,16,9));
                     const int right = int(width)-hudWidth/10;
-                    gameMap.draw(pixels,width,right-side,height/5,side,side,true);
+                    // The retail Arcade clock occupies 19–27% of the screen.
+                    const int top=arcadeClock ? MulDiv(height,29,100) : int(height/5);
+                    gameMap.draw(pixels,width,right-side,top,side,side,true);
                 }
             }
             return;
@@ -2140,26 +2172,6 @@ extern "C" unsigned recomp_subtitle_percent(void) { return unsigned(subtitlePerc
 
 extern "C" int recomp_show_costumes(void) { return showCostumes.load(); }
 
-extern "C" int recomp_teleport_count() {
-    std::lock_guard<std::mutex> lock(guard);
-    return outskirts ? 4 : 3;
-}
-extern "C" const char *recomp_choose_teleport(unsigned index) {
-    std::lock_guard<std::mutex> lock(guard);
-    const uint32_t actor = hasStart && *guest<uint32_t>(0x163d21c) &&
-                           *guest<uint32_t>(0x1634b44) == 0x20 ? playerActor() : 0;
-    if (!actor) return "Load a level to teleport";
-    if (index == 0) {
-        memcpy(mark.data(),guest<float>(actor+0x98),sizeof mark);
-        hasMark = true;
-        return "Bookmark set";
-    }
-    if (index == 1 && !hasMark) return "Set a bookmark first";
-    if (index == 3 && !outskirts) return "Station unavailable";
-    pending = index == 1 ? Move::recall : index == 2 ? Move::start : Move::station;
-    resumeActor = actor;
-    return "Resume to teleport";
-}
 extern "C" const char *recomp_button_name(unsigned index) {
     if (playStation() && index>=12 && index<16) {
         if (index==12) return "\x15 Options";
@@ -2217,6 +2229,9 @@ extern "C" void recomp_settings_label(int section, int index, char *out, size_t 
             static_assert(std::size(sizes)==1+(maxSubtitlePercent-minSubtitlePercent)/subtitleStep);
             name="Subtitle Scale"; value=sizes[(subtitlePercent.load()-minSubtitlePercent)/subtitleStep]; break;
         }
+        case DISPLAY_LIGHTING: name="Lighting"; value=enhancedLighting.load() ? "Enhanced" : "Original"; break;
+        case DISPLAY_ART: name="AI + Upscaled Art"; value=enhancedArt.load() ? on : off; break;
+        case DISPLAY_COSTUMES: name="Show Costumes"; value=showCostumes.load() ? on : off; break;
         case DISPLAY_ANTIALIAS: name = "Anti-aliasing"; value = !canPace ? "Unavailable" : antialias.load() ? "FXAA" : off; break;
         case DISPLAY_TEXTURE_FILTER: {
             const int level = textureFilter.load();
@@ -2227,19 +2242,6 @@ extern "C" void recomp_settings_label(int section, int index, char *out, size_t 
         case DISPLAY_REFLECTIONS: name = "Reflections"; value = !canPace ? "Unavailable" : reflections.load() ? on : off; break;
         case DISPLAY_FOCUS: name = "Game Focus"; value = gameAway ? "Keep running" : "Pause when away"; break;
         case DISPLAY_MOVIES: name = "Movie Framing"; value = fillMovies.load() ? "Fill" : "Fit"; break;
-        }
-    } else if (section == SETTINGS_GROOVY) {
-        constexpr const char *names[] = {"Teleport", "Appearance"};
-        static_assert(std::size(names)==GROOVY_ROWS);
-        name = names[index];
-    } else if (section == SETTINGS_TELEPORT) {
-        constexpr const char *names[] = {"Set bookmark here", "Return to bookmark", "Return to load position", "TV station gates"};
-        name = names[index];
-    } else if (section == SETTINGS_APPEARANCE) {
-        switch (index) {
-        case APPEARANCE_ART: name="AI + Upscaled Art"; value=enhancedArt.load() ? on : off; break;
-        case APPEARANCE_COSTUMES: name="Show Costumes"; value=showCostumes.load() ? on : off; break;
-        case APPEARANCE_LIGHTING: name="Lighting"; value=enhancedLighting.load() ? "Enhanced" : "Original"; break;
         }
     } else if (section == SETTINGS_REMAP) {
         constexpr const char *names[] = {"Invert Camera X", "Invert Camera Y", "Movement Stick", "Button Prompts", "Button Bindings", "Restore Original Controls"};
@@ -2363,6 +2365,9 @@ extern "C" void recomp_settings_adjust(int section, int index, int direction) {
             }
             break;
         }
+        case DISPLAY_LIGHTING: toggleLighting(); break;
+        case DISPLAY_ART: setSwitch(enhancedArt,L"EnhancedArt",!enhancedArt.load()); manualGraphics(); break;
+        case DISPLAY_COSTUMES: setSwitch(showCostumes,L"ShowCostumes",!showCostumes.load()); break;
         case DISPLAY_ANTIALIAS: if (canPace) { antialias = !antialias.load(); saveSetting(L"AntiAliasing",antialias ? L"1" : L"0"); } break;
         case DISPLAY_TEXTURE_FILTER:
             if (canPace) {
@@ -2379,12 +2384,6 @@ extern "C" void recomp_settings_adjust(int section, int index, int direction) {
         if ((index==DISPLAY_RESOLUTION && canResize) ||
             (canPace && (index==DISPLAY_ANTIALIAS || index==DISPLAY_TEXTURE_FILTER || index==DISPLAY_REFLECTIONS)))
             manualGraphics();
-    } else if (section == SETTINGS_APPEARANCE) {
-        switch (index) {
-        case APPEARANCE_ART: setSwitch(enhancedArt,L"EnhancedArt",!enhancedArt.load()); manualGraphics(); break;
-        case APPEARANCE_COSTUMES: setSwitch(showCostumes,L"ShowCostumes",!showCostumes.load()); break;
-        case APPEARANCE_LIGHTING: toggleLighting(); break;
-        }
     } else if (section == SETTINGS_REMAP) {
         switch (index) {
         case REMAP_INVERT_X: setSwitch(invertCameraX,L"InvertCameraX",!invertCameraX.load()); break;
@@ -2633,7 +2632,8 @@ extern "C" int recomp_test_ash_quip_pressed() {
 extern "C" void nv2a_set_skin_deformation(int (*enabled)(),void (*apply)(float (*)[4]));
 extern "C" void recomp_debug_init(const wchar_t *settingsDirectory) {
     nv2a_set_skin_deformation([]() -> int {return cheats.load()&CHEAT_HEADS;},cheat_head_vertex);
-    readSettings(settingsDirectory);
+    initProfile(settingsDirectory);
+    readOptions(false);
     game_focus_init();
     game_audio_init_achievement();
     game_audio_init_wardrobe();
@@ -2764,23 +2764,26 @@ extern "C" void recomp_debug_enable_video(int widescreen) {
 extern "C" int recomp_controller_prompts() {
     return controllerHints.load();
 }
-extern "C" int recomp_take_menu_shortcut(int screen) {
-    const int pending = menuShortcut.load();
-    if (pending >= MENU_PAUSE_GROOVY && screen != 0x20) return 0;
-    return pending ? menuShortcut.exchange(0) : 0;
-}
+extern "C" unsigned recomp_settings_revision() { return settingsRevision; }
 extern "C" void recomp_native_menu_input(int mode) { nativeMenuInput = mode; }
 extern "C" int recomp_prompt_style() { return promptStyle.load(); }
 extern "C" int recomp_remap_icons_active() { return nativeMenuInput.load() >= 2 || !controllerHints.load(); }
 
 extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
-    enum { toggle=1, up=2, down=4, select=8, back=16, left=32, right=64, prevTab=128, nextTab=256, filter=512, prevPage=1024, nextPage=2048 };
+    enum { up=2, down=4, select=8, back=16, left=32, right=64, prevTab=128, nextTab=256, filter=512, prevPage=1024, nextPage=2048 };
     constexpr int engageStick = 16000, releaseStick = 8500;
     static unsigned previous;
     static bool draining;
     static WORD nativeStickButton;
     static bool wasPaused;
     std::lock_guard<std::mutex> lock(guard);
+    if (xbox_FramebufferTakeOptionsChange()) {
+        readOptions(true);
+        restoreOutput();
+        audioEntry={masterLevel,muted,audioAway,ashleyVoice.load(),activeDevice};
+        ++settingsRevision;
+        ++revision;
+    }
     updatePromptStyle();
     // Resume stops drawing the frontend without building a new screen. The
     // last screen ID can still be Pause, so release its stick-to-D-pad routing
@@ -2912,10 +2915,7 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
         memset(&pad,0,sizeof pad);
         return;
     }
-    static bool previousInspect, previousClose, previousLightingKey;
-    const bool lightingPressed=xbox_FramebufferKeyDown(VK_F7)!=0;
-    const bool switchLighting=lightingPressed && !previousLightingKey;
-    previousLightingKey=lightingPressed;
+    static bool previousInspect, previousClose;
     if (museumReady() && !visible.load()) {
         if (museumOpening.active()) {
             // A held confirm from Extras must not skip or inspect an exhibit.
@@ -2937,7 +2937,6 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
             enter=false;
         }
         if (museumSkipHeld & STORY_INPUT_CONSUME_ACCEPT) pad.bAnalogButtons[XBOX_BUTTON_A]=0;
-        if (switchLighting && !museumExhibit && !paused) toggleLighting();
         const bool inspect=xbox_FramebufferKeyDown(VK_F6) || pad.bAnalogButtons[XBOX_BUTTON_A]>30;
         const bool close=xbox_FramebufferKeyDown(VK_ESCAPE) || pad.bAnalogButtons[XBOX_BUTTON_B]>30;
         if (crownReveal.active() || crownReveal.armed) {
@@ -3008,42 +3007,30 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
         pad.sThumbLX = 0;
         pad.sThumbLY = 0;
     }
-    const unsigned thumbs = XBOX_GAMEPAD_LEFT_THUMB | XBOX_GAMEPAD_RIGHT_THUMB;
     unsigned keys = 0;
-    if (xbox_FramebufferKeyDown(VK_F1) || (!mappedStickChord && (pad.wButtons & thumbs)==thumbs)) keys |= toggle;
-    mappedStickChord = false;
     if (!wasVisible && !draining) {
-        if (keys & toggle) {
-            const bool inGame = playable() && playerHasControl(playerActor()) && !cinematicCameraActive();
-            if (!(previous & toggle)) menuShortcut = inGame ? MENU_PAUSE_GROOVY : MENU_GROOVY;
-            previous = toggle;
-            memset(&pad,0,sizeof pad);
-        } else {
-            previous = 0;
-            // Open on this input poll, without synthesizing Start. Never
-            // steal a held direction from a conversation, inventory or reward.
-            if ((mapPress || spellsPress) && (!mapPress || gameMap.ready()) &&
-                !nativeMenuInput.load() && !menuShortcut.load() &&
-                playable() && playerHasControl(playerActor()) && !cinematicCameraActive() &&
-                !*guest<unsigned>(0x16041d8) && !story_museum_active() &&
-                *guest<int16_t>(playerActor()+0x110)>0 && portal.phase==PortalPhase::idle) {
-                if (!mapPress && requestStorySpell()) {
-                    memset(&pad,0,sizeof pad);
-                    return;
-                }
-                changePage(mapPress ? Page::map : Page::spells,0);
-                previous=back|select|down|right;
-                waitForStickCenter=extent>releaseStick;
-                quickReference=true;
-                visible=true;
-                ++revision;
+        previous = 0;
+        // Open on this input poll, without synthesizing Start. Never
+        // steal a held direction from a conversation, inventory or reward.
+        if ((mapPress || spellsPress) && (!mapPress || gameMap.ready()) &&
+            !nativeMenuInput.load() &&
+            playable() && playerHasControl(playerActor()) && !cinematicCameraActive() &&
+            !*guest<unsigned>(0x16041d8) && !story_museum_active() &&
+            *guest<int16_t>(playerActor()+0x110)>0 && portal.phase==PortalPhase::idle) {
+            if (!mapPress && requestStorySpell()) {
                 memset(&pad,0,sizeof pad);
                 return;
             }
+            changePage(mapPress ? Page::map : Page::spells,0);
+            previous=back|select|down|right;
+            waitForStickCenter=extent>releaseStick;
+            quickReference=true;
+            visible=true;
+            ++revision;
+            memset(&pad,0,sizeof pad);
+            return;
         }
-        if (menuShortcut.load()==MENU_PAUSE_GROOVY && playerHasControl(playerActor()))
-            pad.wButtons |= XBOX_GAMEPAD_START;
-        if (!keys && nativeMenuInput.load()) {
+        if (nativeMenuInput.load()) {
             // On the retail pause screen Enter remains Start (resume).
             if (nativeMenuInput.load()!=3 && enter) {
                 pad.wButtons &= ~XBOX_GAMEPAD_START;
@@ -3096,7 +3083,7 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
     const bool closeMap=wasVisible && page==Page::map && (mapPress || (newButtons & XBOX_GAMEPAD_START));
     const bool closeSpells=quick && page==Page::spells && (spellsPress || (newButtons & XBOX_GAMEPAD_START));
     if (wasVisible && (edge || closeMap || closeSpells || mapPress || spellsPress)) {
-        if (closeMap || closeSpells || (edge & (back|toggle))) {
+        if (closeMap || closeSpells || (edge & back)) {
             quickReference=false;
             if (portal.phase==PortalPhase::choosing) endPortal();
             visible.store(false);
@@ -3126,7 +3113,7 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
     // fires actions. Neither should leak into gameplay when the panel closes.
     const bool isVisible = visible.load();
     if (wasVisible != isVisible) waitForStickCenter = extent > releaseStick;
-    draining = isVisible || keys || (pad.wButtons & (thumbs|XBOX_GAMEPAD_START));
+    draining = isVisible || keys || (pad.wButtons & XBOX_GAMEPAD_START);
     memset(&state->Gamepad,0,sizeof state->Gamepad);
 }
 
@@ -3153,9 +3140,9 @@ extern "C" void recomp_debug_level_begin() {
     closeMuseumExhibit();
     museumYaw=museumPitch=0.f;
     recomp_reset_camera_tilt();
-    lastPlayable = 0; hasStart = hasMark = outskirts = false; pending = Move::none; resumeActor = 0;
-    menuShortcut = 0;
+    lastPlayable = 0;
     survivalStatus={};
+    arcadeClock=false;
     storySpellShortcut=false;
     if (quickReference.exchange(false)) visible=false;
     nativeMenuInput = false;
@@ -3168,26 +3155,21 @@ extern "C" float recomp_debug_level_step(float step) {
     const uint32_t actor = playerActor();
     updatePortal(actor,step);
     const bool rush=boss_rush_active();
-    const bool assisted=achievements_assisted() || pending!=Move::none;
-    // Survival keeps cheat medals on a separate board. Debug teleports
-    // still invalidate both boards.
-    if (survival_active()) survival_tick(step,pending!=Move::none);
-    else {
-        const bool arcade=!rush && !recomp_jason_arcade && (*guest<unsigned>(0x165a08c)&1u)
+    const bool assisted=achievements_assisted();
+    if (survival_active()) {
+        arcadeClock=false;
+        survival_tick(step,0);
+    } else {
+        arcadeClock=!rush && !recomp_jason_arcade && (*guest<unsigned>(0x165a08c)&1u)
             && !story_museum_active() && *guest<unsigned>(0x16d5d0)==1;
-        const bool live=arcade && playerHasControl(actor) && !cinematicCameraActive()
+        const bool live=arcadeClock && playerHasControl(actor) && !cinematicCameraActive()
             && !(*guest<uint8_t>(0x162c9a8)&8);
-        survival_arcade_tick(live ? step : 0,arcade);
+        survival_arcade_tick(live ? step : 0,arcadeClock);
     }
     survivalStatus=survival::counters();
     if (rush) boss_rush_tick(step,playerHasControl(actor),assisted,
                              actor ? *guest<int16_t>(actor+0x110) : -1);
-    // The camera can track another actor. Only move Ash with the player
-    // camera, in the level loop, outside the title's modal/cinematic states.
-    if (resumeActor && *guest<uint32_t>(0x163d21c)) return step;
-    if (!playerHasControl(actor) || (resumeActor && actor != resumeActor)) {
-        lastPlayable = 0; pending = Move::none; resumeActor = 0; return step;
-    }
+    if (!playerHasControl(actor)) { lastPlayable = 0; return step; }
     const uint32_t playerState=*guest<uint32_t>(0x1619bd8);
     if (!survival_active() && !rush && !story_museum_active() && playerState && !*guest<uint32_t>(0x165a040))
         achievements_sample(guest<char>(0x163e5a0),*guest<int16_t>(actor+0x110),
@@ -3196,7 +3178,7 @@ extern "C" float recomp_debug_level_step(float step) {
     Point position;
     memcpy(position.data(),guest<float>(actor+0x98),sizeof position);
     if (!std::all_of(position.begin(),position.end(),[](float x){return std::isfinite(x);}) ||
-        (position[0]==0 && position[2]==0)) { lastPlayable = 0; pending = Move::none; resumeActor = 0; return step; }
+        (position[0]==0 && position[2]==0)) { lastPlayable = 0; return step; }
     if (museumReady()) {
         bool syncPosition=true;
         if (!museumAtEntrance) {
@@ -3247,19 +3229,5 @@ extern "C" float recomp_debug_level_step(float step) {
     const float *eye=guest<float>(0x1651da0), *target=guest<float>(0x1651db8);
     gameMap.update(guest<char>(0x163e5a0),position[0],position[2],target[0]-eye[0],target[2]-eye[2]);
     lastPlayable = xbox_HostNowNs();
-    if (!hasStart) {
-        start = position; hasStart = true;
-        constexpr char townPath[] = "MAPS\\BINXMF\\EDMAP1.BIN";
-        outskirts = !_strnicmp(guest<char>(0x163e5a0),townPath,sizeof townPath);
-        ++revision;
-    }
-    if (pending != Move::none) {
-        // The station position is on the street side of the locked gates.
-        Point dest = pending == Move::recall ? mark : pending == Move::start ? start :
-            Point{1506.f,65.27f,1635.f};
-        memcpy(guest<float>(actor+0x88),dest.data(),sizeof dest);
-        memcpy(guest<float>(actor+0x98),dest.data(),sizeof dest);
-        pending = Move::none; resumeActor = 0; ++revision;
-    }
     return step;
 }

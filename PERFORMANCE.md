@@ -4,7 +4,7 @@ Start with **1080p and 60 fps**. On a slower GPU or a laptop, try **720p and 60 
 
 | If you notice… | Try this |
 | --- | --- |
-| Slowdowns on crowded streets or around lights | Lower **Resolution** one step. For a larger change, select **Groovy Menu → Appearance → Lighting → Original**. |
+| Slowdowns on crowded streets or around lights | Lower **Resolution** one step. Try **Lighting → Original** under **Options → Display** in the game or **Options → Graphics** in the launcher. |
 | High GPU use at 90, 120, or 240 fps | Set **Frame Rate** to **60 fps**. Higher settings use extra frames for smoother camera movement and need more GPU memory. |
 | High GPU use in a small window | Match **Resolution** to the window. Selecting 4K still renders the world at 4K even when the window is smaller. |
 | High load when switching to another app | Set **Game Focus** to **Pause when away**. |

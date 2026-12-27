@@ -24,9 +24,10 @@ Use 64-bit Windows 10 or 11 with Direct3D 11, Media Foundation, standard
 Windows fonts and .NET Framework 4.7.2 or later. Windows N editions need
 the Windows media components.
 
-Options shares the game's display, graphics, audio, control and interface
-preferences. Save changes applies them on the next game launch. Cancel
-discards edits, including music previews. Reset affects the current section.
+The launcher and game share display, graphics, audio, control and interface
+settings. If you change them during play, choose Save changes, then Resume
+Game. Cancel discards edits, including music previews. Reset affects the
+current section.
 Under Audio, set Ashley voice to Ash to hear his original lines while
 wearing the Ashley K. Williams outfit. The default is Ashley.
 Under Display, Movie framing offers Fit for the full picture or Fill to
@@ -41,6 +42,14 @@ or a double-click on the launcher logo or an empty part of the title bar.
 Tab or arrows move focus, Enter selects and Ctrl+Tab switches games. Press O
 for Options, M for launcher music or F1 for help. Inside Options, use Tab
 to switch sections, arrows to adjust, Ctrl+Enter to save or Esc to cancel.
+
+During a game
+Press F1 or click both sticks together (L3 + R3 on PlayStation) to pause
+and open the launcher. Press O or Menu/Options to change settings.
+Choose Report a bug or press Y/Triangle and confirm with A/Cross to
+collect the current logs. From the main launcher screen, choose Resume
+Game or press B/Circle, F1 or Esc to go back.
+Lighting is in Options > Graphics here and Options > Display in the game.
 
 PlayStation controllers
 Connect a DualShock 4, DualSense or DualSense Edge by USB or Bluetooth.
@@ -79,7 +88,7 @@ Verify Files checks your installation without a disc. To import again,
 open ? and choose Import again. A previous installation is kept beside
 the new one as a backup. Standalone saves are in %LOCALAPPDATA%\xboxrecomp.
 
-Press F1 or choose ? for Help & updates.
+With the game closed, press F1 or choose ? for Help & updates.
 
 Check for updates looks for a newer Windows build on GitHub. Select
 Install & restart to download and verify it. If the game content changed,

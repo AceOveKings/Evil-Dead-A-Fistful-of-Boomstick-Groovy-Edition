@@ -27,6 +27,8 @@ Grab the Windows x64 ZIP from [Releases](https://github.com/AceOveKings/Evil-Dea
 
 Starting with RC5, press **F1** or click **?** in the launcher to open **Help & updates**. Choose **Check for updates**, then **Install & restart** when a new build is available. If you installed the game through RecompLauncher, update it from your library.
 
+In RC6, press **F1** or click **both sticks together** (**L3 + R3** on PlayStation) during play to pause and open the launcher. Press **O** or the controller’s **Menu / Options** button for settings. To report a problem, choose **Report a bug** or press **Y / Triangle** and confirm with **A / Cross**. Select **Resume Game** on the main launcher screen to pick up where you left off.
+
 If the game crashes, choose **Report a bug** before launching it again. Each session replaces the game log. The launcher opens a GitHub issue form and selects a ZIP with your logs in Explorer. Give the ZIP a quick look, drag it into the issue and tell me what you were doing when things went wrong. Everything you post there is public.
 
 Working from source? The [build instructions](BUILDING.md#developer-installation) cover the tools you'll need. This branch also includes [RecompLauncher support](BUILDING.md#recomplauncher) for builds that ship with `recomplauncher.json`. The original RC3 download uses the standalone launcher.

@@ -1,6 +1,6 @@
 @@ 8 -0 +1 @@
 #include "jason_arcade.h"
-@@ 9 -0 +797 @@
+@@ 9 -0 +763 @@
 #include <stdio.h>
 #include <string.h>
 #include "debug_menu.h"
@@ -18,7 +18,8 @@ RECOMP_TLS int recomp_auditioning_ash_quip;
 /* Each 32-byte retail echo belongs to the row which emitted it. Keeping that
  * association lets its type follow the old row back to its resting size. */
 static uint32_t selection_echo_row[120];
-static unsigned main_groovy_row, main_quit_row, extras_achievements_row, extras_museum_row;
+enum { pause_options, pause_map, pause_extras, pause_quit, pause_count };
+static unsigned main_quit_row, extras_achievements_row, extras_museum_row;
 enum { title_none, title_manual_slots, title_start_story, title_start_survival };
 static int title_action;
 static int settings_page, settings_parent, pause_child;
@@ -44,7 +45,7 @@ static int frontend_input_ready(uint32_t transition)
         const float fontAspect = recomp_frontend_widescreen() ? .75f : 1.f;
         unsigned count = custom ? (unsigned)page_count() : screen == 0xC ? 4 :
                          screen == 0x1D ? extras_achievements_row + 2 + (extras_museum_row != 0) :
-                         screen == 0x20 ? 5 : main_quit_row + 1;
+                         screen == 0x20 ? pause_count : main_quit_row + 1;
         for (unsigned i = 0; i < count; ++i) {
             const uint32_t row = 0x1633FE8 + 0x84 * i;
             if (!MEM32(row + 0x74) || MEM8(row + 0x80) == 8) continue;
@@ -94,11 +95,11 @@ static unsigned selection_echo_alpha(unsigned fade, int selected)
 }
 
 /* The frontend copies this slash-separated list into its own row buffers. */
-static const char pause_rows[] = "*/Options/Map/Groovy Menu/Extras/Quit";
-static const char survival_rows[] = "*/Options/Map/Groovy Menu/Extras/End Survival";
-enum { pause_rows_bytes = (sizeof(survival_rows) + 3) & ~3, pause_options = 0, pause_map = 1, pause_groovy = 2, pause_extras = 3, pause_quit = 4 };
+static const char pause_rows[] = "*/Options/Map/Extras/Quit";
+static const char survival_rows[] = "*/Options/Map/Extras/End Survival";
+enum { pause_rows_bytes = (sizeof(survival_rows) + 3) & ~3 };
 /* The frontend stores selectable rows starting at text object 0x10. */
-enum { pause_caption_slot = 0x10 + pause_quit + 1, pause_caption = 0x16337A8 + 0x84 * pause_caption_slot };
+enum { pause_caption_slot = 0x10 + pause_count, pause_caption = 0x16337A8 + 0x84 * pause_caption_slot };
 
 static void extend_frontend_rows(const char *suffix, size_t bytes, size_t prefix, const char *insert)
 {
@@ -127,7 +128,7 @@ static unsigned main_plus;
 static void native_caption(unsigned slot,const char *text,float y,float scale);
 static void build_main_rows(void)
 {
-    static const char added_rows[] = "/Groovy Menu/Quit";
+    static const char added_rows[] = "/Quit";
     const char *list = (const char *)XBOX_PTR(MEM32(esp + 8));
     size_t insert=strlen(list);
     unsigned rows=0;
@@ -137,15 +138,9 @@ static void build_main_rows(void)
         ++rows;
     }
     main_plus=story_plus_available();
-    main_groovy_row=rows+1+main_plus;
-    main_quit_row=main_groovy_row+1;
-    if (main_plus) {
-        /* The native parser has only eight 60-byte label buffers. Use the
-           next text object directly without overwriting the page title. */
-        extend_frontend_rows("/Groovy Menu",sizeof("/Groovy Menu"),insert,"/Chapter Select/New Game+");
-        const float last=MEMF(0x1633FEC + 0x84*7);
-        native_caption(0x10+main_quit_row,"Quit",2*last-MEMF(0x1633FEC+0x84*6),.034f);
-    } else extend_frontend_rows(added_rows,sizeof(added_rows),insert,"/Chapter Select");
+    main_quit_row=rows+1+main_plus;
+    extend_frontend_rows(added_rows,sizeof(added_rows),insert,
+                         main_plus ? "/Chapter Select/New Game+" : "/Chapter Select");
     /* Leave room below the logo for the enlarged, selected New Game label. */
     for (unsigned i=0; i<=main_quit_row; ++i)
         MEMF(0x1633FEC + 0x84*i) += .058f;
@@ -156,8 +151,8 @@ static void build_main_rows(void)
 static int displayed_window_mode = -1;
 enum { visible_settings_rows = 8 };
 static unsigned first_setting_row, binding_to_edit;
-static int groovy_origin_page, groovy_resume, resume_requested;
-static unsigned groovy_origin_row;
+static int resume_requested;
+static unsigned displayed_settings_revision;
 static const char *page_notice;
 
 /* Crystal Lake also needs its local data. Boss Rush only needs a clear.
@@ -189,9 +184,6 @@ static unsigned settings_total(void)
     case SETTINGS_SURVIVAL: return survival_count();
     case SETTINGS_SURVIVAL_RESULTS: return 3;
     case SETTINGS_DISPLAY: return DISPLAY_ROWS;
-    case SETTINGS_GROOVY: return GROOVY_ROWS;
-    case SETTINGS_TELEPORT: return recomp_teleport_count();
-    case SETTINGS_APPEARANCE: return APPEARANCE_ROWS;
     case SETTINGS_REMAP: return REMAP_ROWS;
     case SETTINGS_BINDINGS: case SETTINGS_ASSIGN: return CONTROLLER_BUTTONS;
     default: return 5;
@@ -223,31 +215,12 @@ static void settings_open(int page, unsigned selected)
     MEM32(0x1634BF8) = (MEM32(0x1634BF8) & ~0x100020u) | 1;
 }
 
-static void open_groovy(int shortcut)
-{
-    groovy_origin_page = settings_page;
-    groovy_origin_row = first_setting_row + MEM8(0x1634C02);
-    groovy_resume = shortcut == MENU_PAUSE_GROOVY;
-    settings_open(SETTINGS_GROOVY, 0);
-}
-
 static void leave_settings(unsigned row)
 {
     settings_page = 0;
     first_setting_row = 0;
     MEM8(0x1634C02) = (uint8_t)row;
     MEM32(0x1634BF8) = (MEM32(0x1634BF8) & ~0x100000u) | 0x21;
-}
-
-static void close_groovy(void)
-{
-    if (groovy_origin_page) settings_open(groovy_origin_page, groovy_origin_row);
-    else {
-        if (settings_parent == 0xC) returning_to_presets = 1;
-        leave_settings(groovy_origin_row);
-    }
-    resume_requested = groovy_resume;
-    groovy_resume = 0;
 }
 
 static void settings_back(void)
@@ -265,9 +238,6 @@ static void settings_back(void)
     case SETTINGS_END_SURVIVAL: leave_settings(pause_quit); return;
     case SETTINGS_RUSH_RESULTS: leave_settings(1); return;
     case SETTINGS_NEW_PLUS: leave_settings(main_plus_row); return;
-    case SETTINGS_GROOVY: close_groovy(); return;
-    case SETTINGS_TELEPORT: case SETTINGS_APPEARANCE:
-        settings_open(SETTINGS_GROOVY, settings_page - GROOVY_FIRST); return;
     case SETTINGS_ASSIGN: settings_open(SETTINGS_BINDINGS,binding_to_edit); return;
     case SETTINGS_BINDINGS: settings_open(SETTINGS_REMAP,REMAP_BUTTONS); return;
     case SETTINGS_REMAP:
@@ -325,7 +295,7 @@ static void update_native_footer(unsigned screen)
     const int preset_page = screen == 0xC && !settings_page;
     const int pause = screen == 0x20 && !settings_page;
     const int extras = screen == 0x1D && !settings_page;
-    if (!preset_page && !pause && !extras && settings_page < SETTINGS_GROOVY) return;
+    if (!preset_page && !pause && !extras && settings_page < SETTINGS_REMAP) return;
     // Cheat Codes overlays Extras. Drain input cues on the guest thread,
     // even when the footer hasn't changed, using the normal effects mixer.
     if (extras) {
@@ -416,9 +386,6 @@ static const char *settings_title(void)
     case SETTINGS_RUSH_RESULTS: return boss_rush_title();
     case SETTINGS_NEW_PLUS: return "New Game+";
     case SETTINGS_DISPLAY: return "Display";
-    case SETTINGS_GROOVY: return "Groovy Menu";
-    case SETTINGS_APPEARANCE: return "Appearance";
-    case SETTINGS_TELEPORT: return "Teleport";
     case SETTINGS_REMAP: return "Remap";
     case SETTINGS_BINDINGS: return "Button Bindings";
     case SETTINGS_ASSIGN: return "Choose a button";
@@ -440,7 +407,7 @@ static void survival_stage_captions(unsigned stage)
 
 static void build_settings_captions(void)
 {
-    if (settings_page < SETTINGS_GROOVY) return;
+    if (settings_page < SETTINGS_REMAP) return;
     char caption[48];
     if (settings_page == SETTINGS_ASSIGN) snprintf(caption,sizeof(caption),"Assign %s to",recomp_button_name(binding_to_edit));
     else snprintf(caption,sizeof(caption),"%s",settings_title());
@@ -497,6 +464,7 @@ static void build_settings_captions(void)
 static void build_settings_page(void)
 {
     char list[512], label[60];
+    displayed_settings_revision = recomp_settings_revision();
     strcpy(list, settings_title());
     if (settings_page == SETTINGS_DISPLAY) displayed_window_mode = recomp_window_mode();
     for (int i = 0; i < page_count(); ++i) {
@@ -558,7 +526,7 @@ static void position_settings_row(unsigned index)
         settings_page == SETTINGS_BOSS_RUSH ? .675f+.060f*index :
         settings_page == SETTINGS_RUSH_RESULTS ? .742f+.060f*index :
         settings_page == SETTINGS_BINDINGS ? .516f + .048f * index :
-        settings_page >= SETTINGS_GROOVY ? .645f + (index - (page_count()-1)*.5f) * .051f :
+        settings_page >= SETTINGS_REMAP ? .645f + (index - (page_count()-1)*.5f) * .051f :
         0.405f + 0.066f * index;
 }
 
@@ -591,7 +559,8 @@ static void adjust_settings_row(int section, unsigned selected, int direction)
             for (unsigned i = 1; i < (unsigned)page_count(); ++i)
                 refresh_settings_row(section, i);
         } else if (row == DISPLAY_RESOLUTION || row == DISPLAY_ANTIALIAS ||
-                   row == DISPLAY_TEXTURE_FILTER || row == DISPLAY_REFLECTIONS) {
+                   row == DISPLAY_TEXTURE_FILTER || row == DISPLAY_REFLECTIONS ||
+                   row == DISPLAY_LIGHTING || row == DISPLAY_ART) {
             refresh_settings_row(section, DISPLAY_PRESET);
         }
     }
@@ -605,6 +574,14 @@ static int settings_direction(void)
 
 static void settings_tick(void)
 {
+    /* A launcher save may change several labels, even on a scrolled page.
+       Rebuild the text objects in place, preserving the cursor and scroll. */
+    if (displayed_settings_revision != recomp_settings_revision() &&
+        (settings_page == SETTINGS_DISPLAY || settings_page == SETTINGS_PAUSE ||
+         (settings_page >= SETTINGS_REMAP && settings_page <= SETTINGS_ASSIGN))) {
+        MEM32(0x1634BF8) = (MEM32(0x1634BF8) & ~0x100020u) | 1;
+        return;
+    }
     if (settings_page == SETTINGS_DISPLAY && displayed_window_mode != recomp_window_mode()) {
         displayed_window_mode = recomp_window_mode();
         if (DISPLAY_WINDOW_MODE >= first_setting_row && DISPLAY_WINDOW_MODE - first_setting_row < visible_settings_rows)
@@ -630,7 +607,7 @@ static void settings_tick(void)
         native_caption(settings_note_slot,chapter ? chapter : "Choose a save slot",.872f,.025f);
     }
     const unsigned total = settings_total();
-    if (total > visible_settings_rows && selected == previous && settings_page >= SETTINGS_GROOVY) {
+    if (total > visible_settings_rows && selected == previous && settings_page >= SETTINGS_REMAP) {
         const unsigned vertical = MEM32(0x1604100) & 0x5000;
         if (vertical == 0x4000 && setting_at(settings_page,selected) == total-1) {
             settings_open(settings_page,0);
@@ -719,17 +696,6 @@ static void settings_tick(void)
         }
         return;
     }
-    if (settings_page == SETTINGS_GROOVY) {
-        if (accepted && logical < GROOVY_ROWS) settings_open(GROOVY_FIRST + logical,0);
-        return;
-    }
-    if (settings_page == SETTINGS_TELEPORT) {
-        if (accepted) {
-            page_notice = recomp_choose_teleport(logical);
-            native_caption(settings_note_slot,page_notice,.872f,.025f);
-        }
-        return;
-    }
     if (settings_page == SETTINGS_BINDINGS) {
         if (accepted) { binding_to_edit = logical; settings_open(SETTINGS_ASSIGN,recomp_bound_button(logical)); }
         return;
@@ -774,7 +740,7 @@ static void build_extras_rows(void)
 
 static int refresh_extras_rows(void)
 {
-    /* The global Groovy shortcut also works over an already-open Extras page. */
+    /* Launcher Options can change Show Costumes while Extras is open. */
     const unsigned achievements_row = 3u + (unsigned)recomp_show_costumes();
     if (achievements_row == extras_achievements_row) return 0;
     unsigned row = MEM8(0x1634C02);
@@ -917,7 +883,7 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     const int basic_menu = !custom_owner && (esi == 0x1D || esi == 0x20);
     remap_icons_drawn = basic_menu || (custom_owner && settings_page >= SETTINGS_REMAP && settings_page <= SETTINGS_ASSIGN);
     recomp_native_menu_input(basic_menu && esi == 0x20 ? 3 : remap_icons_drawn ? 2 :
-                             (custom_owner && settings_page >= SETTINGS_GROOVY) || esi == 0xC);
+                             (custom_owner && settings_page >= SETTINGS_REMAP) || esi == 0xC);
     if (settings_page && esi == (uint32_t)settings_parent) {
         PUSH32(esp, ebx); PUSH32(esp, ebp);
         g_ebp = g_seh_ebp = ebp;
@@ -1077,19 +1043,9 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     SET_LO16(edx, MEM32(esp + 0x30) == 26 ? master_bar_level : ZX8(MEM8(0x163C6F9)));
 @@ 13916 -0 +1 @@
     if (frontend_input_ready(eax)) goto loc_0004BECA;
-@@ 13935 -0 +31 @@
+@@ 13935 -0 +21 @@
     {
         update_native_footer(eax);
-        const int shortcut = recomp_take_menu_shortcut((int)eax);
-        if (shortcut && (eax == 8 || eax == 9 || eax == 0xC || eax == 0x1D || eax == 0x20)) {
-            if (settings_page >= SETTINGS_GROOVY && settings_page <= SETTINGS_APPEARANCE) close_groovy();
-            else open_groovy(shortcut);
-            if (resume_requested) {
-                resume_requested = 0; recomp_native_menu_input(0);
-                goto loc_0004D3CA;
-            }
-            goto loc_0004EAD2;
-        }
         if (settings_page && settings_parent == (int)eax) {
             g_ebp = g_seh_ebp = ebp;
             settings_tick();
@@ -1111,7 +1067,7 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     }
 @@ 14944 -1 +1 @@
     PUSH32(esp, main_quit_row + 1);
-@@ 14960 -0 +16 @@
+@@ 14960 -0 +12 @@
     if (main_plus && MEM8(0x1634C02)==main_plus_row) {
         settings_open(SETTINGS_NEW_PLUS,0);
         goto loc_0004D4CC;
@@ -1122,10 +1078,6 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     }
     if (MEM8(0x1634C02) == main_quit_row) {
         recomp_quit_to_desktop();
-        goto loc_0004D4CC;
-    }
-    if (MEM8(0x1634C02) == main_groovy_row) {
-        open_groovy(0);
         goto loc_0004D4CC;
     }
 @@ 14962 -0 +1 @@
@@ -1171,16 +1123,12 @@ static void render_right_line(void) { render_native_font_line(0,1); }
 @@ 16748 -1 +1 @@
     MEM8(0x1634C02) = pause_quit;
 @@ 16800 -1 +1 @@
-    PUSH32(esp, pause_quit + 1);
-@@ 16824 -0 +18 @@
+    PUSH32(esp, pause_count);
+@@ 16824 -0 +13 @@
     if (eax == pause_options || eax == pause_map) {
         if (eax == pause_options) settings_open(SETTINGS_PAUSE, 0);
         else recomp_debug_open_map_page();
         goto loc_0004D4CC;
-    }
-    if (eax == pause_groovy) {
-        open_groovy(0);
-        goto loc_0004D4CC; /* Start the native page transition. */
     }
     if (eax == pause_extras) {
         MEM32(0x1634BF8) = edx | 1;
@@ -1190,7 +1138,6 @@ static void render_right_line(void) { render_native_font_line(0,1); }
         settings_open(SETTINGS_END_SURVIVAL,0);
         goto loc_0004D4CC;
     }
-    if (eax == pause_quit) eax = 3; /* Original Quit dispatch index. */
 @@ 16898 -0 +13 @@
     edx = MEM32(0x1604100);
     if (!(edx & 0x120)) {
@@ -1303,19 +1250,9 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     SET_LO16(edx, MEM32(esp + 0x30) == 26 ? master_bar_level : ZX8(MEM8(0x163C6F9)));
 @@ 21427 -0 +1 @@
     if (frontend_input_ready(eax)) goto loc_0004BECA;
-@@ 21446 -0 +31 @@
+@@ 21446 -0 +21 @@
     {
         update_native_footer(eax);
-        const int shortcut = recomp_take_menu_shortcut((int)eax);
-        if (shortcut && (eax == 8 || eax == 9 || eax == 0xC || eax == 0x1D || eax == 0x20)) {
-            if (settings_page >= SETTINGS_GROOVY && settings_page <= SETTINGS_APPEARANCE) close_groovy();
-            else open_groovy(shortcut);
-            if (resume_requested) {
-                resume_requested = 0; recomp_native_menu_input(0);
-                goto loc_0004D3CA;
-            }
-            goto loc_0004EAD2;
-        }
         if (settings_page && settings_parent == (int)eax) {
             g_ebp = g_seh_ebp = ebp;
             settings_tick();
@@ -1337,7 +1274,7 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     }
 @@ 22455 -1 +1 @@
     PUSH32(esp, main_quit_row + 1);
-@@ 22471 -0 +16 @@
+@@ 22471 -0 +12 @@
     if (main_plus && MEM8(0x1634C02)==main_plus_row) {
         settings_open(SETTINGS_NEW_PLUS,0);
         goto loc_0004D4CC;
@@ -1348,10 +1285,6 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     }
     if (MEM8(0x1634C02) == main_quit_row) {
         recomp_quit_to_desktop();
-        goto loc_0004D4CC;
-    }
-    if (MEM8(0x1634C02) == main_groovy_row) {
-        open_groovy(0);
         goto loc_0004D4CC;
     }
 @@ 22473 -0 +1 @@
@@ -1397,16 +1330,12 @@ static void render_right_line(void) { render_native_font_line(0,1); }
 @@ 24259 -1 +1 @@
     MEM8(0x1634C02) = pause_quit;
 @@ 24311 -1 +1 @@
-    PUSH32(esp, pause_quit + 1);
-@@ 24335 -0 +18 @@
+    PUSH32(esp, pause_count);
+@@ 24335 -0 +13 @@
     if (eax == pause_options || eax == pause_map) {
         if (eax == pause_options) settings_open(SETTINGS_PAUSE, 0);
         else recomp_debug_open_map_page();
         goto loc_0004D4CC;
-    }
-    if (eax == pause_groovy) {
-        open_groovy(0);
-        goto loc_0004D4CC; /* Start the native page transition. */
     }
     if (eax == pause_extras) {
         MEM32(0x1634BF8) = edx | 1;
@@ -1416,7 +1345,6 @@ static void render_right_line(void) { render_native_font_line(0,1); }
         settings_open(SETTINGS_END_SURVIVAL,0);
         goto loc_0004D4CC;
     }
-    if (eax == pause_quit) eax = 3; /* Original Quit dispatch index. */
 @@ 24409 -0 +13 @@
     edx = MEM32(0x1604100);
     if (!(edx & 0x120)) {

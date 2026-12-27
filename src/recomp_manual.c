@@ -143,9 +143,27 @@ void recomp_player_one_feedback(uint16_t left, uint16_t right)
 
 DWORD recomp_player_one_state(XBOX_INPUT_STATE *state)
 {
+    static int release_a, release_b, release_start;
     DWORD result = xbox_InputGetState(0, state);
-    if (!result && game_focus_paused())
+    if (result) return result;
+    if (game_focus_paused()) {
         memset(&state->Gamepad, 0, sizeof state->Gamepad);
+        return result;
+    }
+    /* Do not carry Resume, Back or Save into gameplay or the native menus. */
+    if (game_focus_returned()) release_a = release_b = release_start = 1;
+    if (release_a) {
+        release_a = state->Gamepad.bAnalogButtons[XBOX_BUTTON_A] > 30;
+        state->Gamepad.bAnalogButtons[XBOX_BUTTON_A] = 0;
+    }
+    if (release_b) {
+        release_b = state->Gamepad.bAnalogButtons[XBOX_BUTTON_B] > 30;
+        state->Gamepad.bAnalogButtons[XBOX_BUTTON_B] = 0;
+    }
+    if (release_start) {
+        release_start = (state->Gamepad.wButtons & XBOX_GAMEPAD_START) != 0;
+        state->Gamepad.wButtons &= ~XBOX_GAMEPAD_START;
+    }
     return result;
 }
 

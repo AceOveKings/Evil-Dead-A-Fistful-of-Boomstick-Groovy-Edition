@@ -6,6 +6,44 @@ using System.Drawing;
 using System.Windows.Forms;
 using EvilDead;
 
+// Exercise the live session without starting a game or opening a browser.
+namespace EvilDead {
+internal sealed partial class Launcher {
+    internal void TestSessionMenu(){
+        using(var session=System.Diagnostics.Process.GetCurrentProcess())
+        using(var child=new Form()){
+            game=session;
+            try {
+                if(IsGameWindow(IntPtr.Zero) || !IsGameWindow(child.Handle))
+                    throw new Exception("game window ownership");
+                ActivateHit(Hit.Options);
+                if(options==null)throw new Exception("options during play");
+                options.Key(Keys.Escape);
+                if(options!=null)throw new Exception("return from options");
+                prev=-1;
+                PadInput(0xc0); // Both clicks still held as focus arrives.
+                if(help || options!=null)throw new Exception("held launcher shortcut");
+                PadInput(0);
+                PadInput(0x8000); // Y / Triangle
+                if(!keys || selection!=Hit.Report)throw new Exception("report shortcut");
+                PadInput(0);
+                var actions=new System.Collections.Generic.List<Hit>(Actions());
+                if(!help || !actions.Contains(Hit.Report) || !actions.Contains(Hit.Dismiss) ||
+                   actions.Contains(Hit.Reimport) || actions.Contains(Hit.Update) ||
+                   Box(Hit.Report).IntersectsWith(Box(Hit.Dismiss)))
+                    throw new Exception("live report actions");
+                ActivateHit(Hit.Reimport);
+                ActivateHit(Hit.Update);
+                if(!help || busy)throw new Exception("install during play");
+                PadInput(0x2000); // B / Circle
+                PadInput(0);
+                if(help || !IsGameWindow(child.Handle))throw new Exception("return from game help");
+            } finally { game=null; }
+        }
+    }
+}
+}
+
 class LauncherTests {
     const int A=0x1000,B=0x2000,X=0x4000,Y=0x8000,Start=16,LB=256,RB=512,Right=8,Left=4,Down=2,Up=1;
     static void Check(bool value,string test){if(!value)throw new Exception(test);}
@@ -159,13 +197,17 @@ class LauncherTests {
         string log=Path.Combine(home,"xbox_kernel.log");
         File.WriteAllText(log,"WARN [PATH] private=Z:\\Profiles\\Test Owner\\UDATA\n"+
             "ERROR [FILE] asset unavailable\nAccount=user@example.org\nBearer token 123456\n"+
-            "[PERF] SURV map=4 wave=10 sec=192 fps=59 slow=4 audio_ms=61 underruns=0\n");
+            "[PERF] SURV map=4 wave=10 sec=192 fps=59 slow=4 audio_ms=61 underruns=0\n"+
+            "[AUDIO] F1 audio_ms=30 underruns=0\n[AUDIO] F1 audio_ms=46 underruns=2 private log text\n");
         File.WriteAllText(Path.Combine(dir,"Setup.log"),"Setup finished\nSource=\\\\server\\my folder\\disc.iso\n");
         File.WriteAllText(Path.Combine(home,"private.ini"),"private save");
-        string zip=Support.CreateReport(home,dir,reports,true,out url);
+        string zip;
+        using(var live=File.Open(log,FileMode.Append,FileAccess.Write,FileShare.Read))
+            zip=Support.CreateReport(home,dir,reports,true,out url);
         string body=Uri.UnescapeDataString(url);
         Check(body.StartsWith("https://github.com/AceOveKings/Evil-Dead-A-Fistful-of-Boomstick-Groovy-Edition/issues/new?") &&
               body.Contains(Support.Version) && body.Contains("RecompLauncher") && body.Contains("fps=59") &&
+              body.Contains("F1 audio_ms=46 underruns=2") && !body.Contains("audio_ms=30") && !body.Contains("private log text") &&
               body.Contains("1 error, 1 warning") && !body.Contains("asset unavailable") && url.Length<1950,"issue template");
         using(var f=File.OpenRead(zip))
         using(var z=new ZipArchive(f,ZipArchiveMode.Read)){
@@ -179,6 +221,12 @@ class LauncherTests {
                 }
             }
         }
+        File.AppendAllText(log,"[AUDIO] L3+R3 audio_ms=53 underruns=3 private log text\n");
+        string padZip=Support.CreateReport(home,dir,reports,true,out url);
+        body=Uri.UnescapeDataString(url);
+        Check(body.Contains("L3+R3 audio_ms=53 underruns=3") && !body.Contains("F1 audio_ms=") &&
+              !body.Contains("private log text"),"latest controller diagnostics");
+        File.Delete(padZip);
         string empty=Support.CreateReport(reports,reports,reports,false,out url);
         Check(empty!=zip && File.Exists(zip) && Uri.UnescapeDataString(url).Contains("Setup.log unavailable"),"missing logs");
         File.Delete(zip);File.Delete(empty);Directory.Delete(reports);
@@ -193,6 +241,7 @@ class LauncherTests {
         string path=Path.Combine(dir,"EvilDead-Groovy.ini");
         try{
             Reports(dir);
+            using(var session=new Launcher())session.TestSessionMenu();
             GraphicsPresets(path);
             ControllerGlyphs(dir);
             WindowControls();

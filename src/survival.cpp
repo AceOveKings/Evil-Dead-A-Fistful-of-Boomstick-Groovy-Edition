@@ -593,13 +593,21 @@ extern "C" void survival_mark_cheats() {
     if (run.phase!=Phase::off && run.phase!=Phase::finished) run.cheated=true;
 }
 extern "C" int survival_active() { return run.phase!=Phase::off; }
-// A single Lightning cast can request hundreds of copies of its impact
-// sound in a crowd. Coalesce only those bursts and repeated enemy steps
-// before they take up the game's limited positional voices. Weapon, speech,
-// and looping sounds always follow the normal playback path.
+// All modes pass here before allocating a positional voice. A severed
+// limb can request BLOOD_SQUIRTS once per frame, even in normal Arcade.
+// Give that spray the same two-tick spacing as Survival. Other modes
+// don't advance the Survival clock, so use real playback time there.
 extern "C" int survival_skip_sound(uint32_t event) {
-    if (!inPlay()) return 0;
     using game_audio::eventHash;
+    if (!inPlay()) {
+        if (event!=eventHash("BLOOD_SQUIRTS")) return 0;
+        static ULONGLONG nextSpray=0;
+        const auto now=GetTickCount64();
+        if (now<nextSpray) return 1;
+        nextSpray=now+67;
+        return 0;
+    }
+    // Keep the actual limb impact, weapon hits, speech and loops intact.
     auto burst=[](double &next,double ticks) {
         if (run.ticks<next) return 1;
         next=run.ticks+ticks;

@@ -98,6 +98,28 @@ void xbox_FramebufferSetFocusListener(void (*listener)(int))
 {
     s_focus_listener = listener;  /* Registered before the window is created. */
 }
+static void (*s_launcher_listener)(HWND, int);
+static HWND s_launcher;
+static PVOID volatile s_launcher_target;
+enum { FB_PAD_LAUNCHER = WM_APP + 1 };
+static UINT s_options_saved;
+static volatile LONG s_options_changed;
+void xbox_FramebufferSetLauncherListener(HWND launcher, void (*listener)(HWND, int))
+{
+    s_launcher = launcher;
+    s_launcher_listener = listener;
+    s_options_saved = RegisterWindowMessageW(L"GroovyEdition.OptionsSaved");
+}
+/* The pad filter holds the menu lock. Dispatch on the same window thread as F1. */
+int xbox_FramebufferRequestLauncher(int pad_kind)
+{
+    HWND h = (HWND)InterlockedCompareExchangePointer(&s_launcher_target, NULL, NULL);
+    return h && pad_kind && PostMessageW(h, FB_PAD_LAUNCHER, pad_kind, 0);
+}
+int xbox_FramebufferTakeOptionsChange(void)
+{
+    return InterlockedExchange(&s_options_changed, 0) != 0;
+}
 unsigned xbox_FramebufferDesktopActivity(void)
 {
     return (unsigned)InterlockedCompareExchange(&s_desktop_input, 0, 0);
@@ -602,6 +624,19 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     static BOOL app_active, minimized;
     static int reported_focus = -1;
     static BOOL sizing;
+    /* Consume before both the text-entry queue and the virtual gamepad. */
+    if (s_launcher_listener && w == VK_F1 && (m == WM_KEYDOWN || m == WM_KEYUP)) {
+        if (m == WM_KEYDOWN && !(l & (1u << 30))) s_launcher_listener(h, 0);
+        return 0;
+    }
+    if (m == FB_PAD_LAUNCHER) {
+        if (app_active && !minimized && s_launcher_listener) s_launcher_listener(h, (int)w);
+        return 0;
+    }
+    if (s_options_saved && m == s_options_saved && s_launcher && (HWND)w == s_launcher) {
+        InterlockedExchange(&s_options_changed, 1);
+        return 0;
+    }
     if (m == WM_SETFOCUS || (m == WM_ACTIVATEAPP && w) ||
         (m == WM_SIZE && w == SIZE_RESTORED && IsWindowVisible(h)))
         s_recheck_exclusive = 1;
@@ -618,6 +653,7 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         int focused = app_active && !minimized;
         if (focused != reported_focus) {
             reported_focus = focused;
+            InterlockedExchangePointer(&s_launcher_target, focused && s_launcher ? h : NULL);
             s_focus_listener(focused);
         }
     }
@@ -657,6 +693,7 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     switch (m) {
     case WM_CLOSE:
     case WM_DESTROY:
+        InterlockedExchangePointer(&s_launcher_target, NULL);
         /* Closing the window ends the run. Only stopping this thread left
          * every other one running -- audio played on, and the process had
          * to be ended from Task Manager. The guest has no exit path of its

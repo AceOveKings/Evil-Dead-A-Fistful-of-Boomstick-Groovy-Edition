@@ -70,11 +70,7 @@ internal static class RecompLauncher {
                 Report("Run Easy Setup to prepare the game first.");
                 return 20;
             }
-            var start=new ProcessStartInfo(GameExe){WorkingDirectory=Home,UseShellExecute=false};
-            using(var game=Process.Start(start)){
-                game.WaitForExit();
-                return game.ExitCode;
-            }
+            return Launcher.PlayManaged();
         }catch(Exception e){
             Report("Could not start the game or setup. "+e.Message);
             return 21;

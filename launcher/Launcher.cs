@@ -12,7 +12,7 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Evil Dead Launcher")]
 [assembly: AssemblyDescription("Offline launcher for A Fistful of Boomstick")]
-[assembly: AssemblyVersion("1.0.0.5")]
+[assembly: AssemblyVersion("1.0.0.6")]
 
 namespace EvilDead {
 internal sealed partial class Launcher : Form {
@@ -37,6 +37,11 @@ internal sealed partial class Launcher : Form {
     Hit hover, pressed, selection;
     bool keys;
     Process game;
+    IntPtr gameWindow;
+    bool playOnly;
+    int gameExitCode;
+    static readonly int OpenLauncher=RegisterWindowMessage("GroovyEdition.OpenLauncher");
+    static readonly int OptionsSaved=RegisterWindowMessage("GroovyEdition.OptionsSaved");
     [STAThread]
     static int Main(string[] args) {
         bool command=args.Length>0 && (args[0]=="--prepare" || args[0]=="--play");
@@ -122,6 +127,28 @@ internal sealed partial class Launcher : Form {
 
     protected override void WndProc(ref Message m){
         const int WM_NCHITTEST=0x84, WM_NCLBUTTONDBLCLK=0xA3, HTCAPTION=2, HTCLIENT=1;
+        if(OpenLauncher!=0 && m.Msg==OpenLauncher){
+            if(IsGameWindow(m.WParam)){
+                gameWindow=m.WParam;
+                prev=-1;
+                if(!Visible){
+                    ReadProfile();ClearFocus();
+                    help=regen=false;
+                    // A stick shortcut supplies the pad family for the first
+                    // frame, before the next controller poll. F1 sends zero.
+                    long kind=m.LParam.ToInt64();
+                    padActive=kind==Controller.Xbox || kind==Controller.DualShock || kind==Controller.DualSense;
+                    if(padActive)controllerKind=(int)kind;
+                    selection=Hit.Primary;
+                    keys=true;
+                    Show();
+                }
+                if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+                Activate();
+                Invalidate();
+            }
+            return;
+        }
         if(m.Msg==WM_NCLBUTTONDBLCLK && m.WParam==(IntPtr)HTCAPTION){
             ToggleMaximize();
             return;
@@ -158,10 +185,13 @@ internal sealed partial class Launcher : Form {
         Invalidate();
     }
     void EndOptions(bool apply){
+        bool notify=apply && settings.Changed && IsGameWindow(gameWindow);
         if(apply && !settings.Commit()){
             options.Error="Could not save settings. Check that the profile folder is writable.";
             Invalidate();return;
         }
+        if(notify && (OptionsSaved==0 || !PostMessage(gameWindow,OptionsSaved,Handle,IntPtr.Zero)))
+            status="Settings saved. Restart the game to apply them.";
         options=null;optionCapture=false;
         ReadProfile();ClearFocus();Invalidate();
     }
@@ -211,16 +241,18 @@ internal sealed partial class Launcher : Form {
             case Hit.Cancel:return new Rectangle(61,546,134,43);
             case Hit.Reimport:return new Rectangle(659,206,205,46);
             case Hit.Update:return new Rectangle(659,319,205,46);
-            case Hit.Report:return new Rectangle(659,425,205,46);
-            case Hit.Dismiss:return new Rectangle(709,538,155,46);
+            case Hit.Report:return new Rectangle(659,game!=null?319:425,205,46);
+            case Hit.Dismiss:return game!=null?new Rectangle(659,425,205,46):new Rectangle(709,538,155,46);
             default:return Rectangle.Empty;
         }
     }
     IEnumerable<Hit> Actions(){
         if(help){
             yield return Hit.Dismiss;
-            if(ready&&!regen)yield return Hit.Reimport;
-            yield return Hit.Update;
+            if(game==null){
+                if(ready&&!regen)yield return Hit.Reimport;
+                yield return Hit.Update;
+            }
             yield return Hit.Report;
             yield break;
         }
@@ -285,6 +317,11 @@ internal sealed partial class Launcher : Form {
         }
         if(regen){
             Art.Status(g,"Evil Dead Regeneration",false);
+        }else if(game!=null){
+            Art.Text(g,padActive?"Adjust your settings or report a bug.":"Press O to open Options.",59,411,453,68,16,Art.RGB(0xe3dfd7),false);
+            Button(g,Hit.Primary,"Resume Game","play",true);
+            Button(g,Hit.Secondary,"Report a bug","",false);
+            Art.Status(g,status!=""?status:padActive?"Game in progress":"Press Esc or F1 to resume",true);
         }else if(busy){
             Art.Text(g,cancel?"Stopping…":stage,59,438,382,42,18,Art.Paper,true);
             Art.Text(g,percent+"%",429,438,60,42,17,Art.Paper,true,true);
@@ -308,22 +345,25 @@ internal sealed partial class Launcher : Form {
             }else {
                 PadArt.Hint(g,429,664,PadButton.LB,"");PadArt.Hint(g,470,664,PadButton.RB,"Game");
                 PadArt.Hint(g,588,664,PadButton.A,"Select");PadArt.Hint(g,685,664,PadButton.X,"Music");
-                PadArt.Hint(g,785,664,PadButton.Y,"Help");PadArt.Hint(g,889,664,PadButton.Start,"Options");
+                PadArt.Hint(g,785,664,PadButton.Y,game!=null?"Report":"Help");PadArt.Hint(g,889,664,PadButton.Start,"Options");
             }
         }else Art.Version(g);
         if(browser!=null)browser.Draw(g);
         if(help||drag){
-            Art.Panel(g,drag,updateTag,supportStatus);
+            Art.Panel(g,drag,updateTag,supportStatus,game!=null,padActive);
             if(!drag){
-                Button(g,Hit.Dismiss,"Back","back",true);
-                if(ready&&!regen)Button(g,Hit.Reimport,"Import again","back",false);
-                Button(g,Hit.Update,updateTag==""?"Check for updates":"Install & restart","",false);
-                Button(g,Hit.Report,"Report a bug","",false);
+                Button(g,Hit.Dismiss,"Back","back",game==null);
+                if(game==null){
+                    if(ready&&!regen)Button(g,Hit.Reimport,"Import again","back",false);
+                    Button(g,Hit.Update,updateTag==""?"Check for updates":"Install & restart","",false);
+                }
+                Button(g,Hit.Report,"Report a bug","",game!=null);
             }
         }
     }
 
     internal void ActivateHit(Hit h){
+        if(game!=null && (h==Hit.Reimport || h==Hit.Update || h==Hit.Cancel))return;
         if(browser!=null || drag || (help && h!=Hit.Dismiss && h!=Hit.Reimport && h!=Hit.Update && h!=Hit.Report))return;
         if(options!=null && h!=Hit.Sound && h!=Hit.Minimize && h!=Hit.Maximize && h!=Hit.Close)return;
         if(h==Hit.Maximize){
@@ -343,7 +383,10 @@ internal sealed partial class Launcher : Form {
                 ReadProfile();
                 options=new Options(settings,PreviewMusic,EndOptions);
                 break;
-            case Hit.Help:updateTag=supportStatus="";help=true;break;
+            case Hit.Help:
+                updateTag=supportStatus="";help=true;
+                if(game!=null && padActive){selection=Hit.Report;keys=true;}
+                break;
             case Hit.Report:if(help)ReportBug();break;
             case Hit.Update:if(help)CheckUpdate();break;
             case Hit.Reimport:help=false;repair=true;error="";status="Select your original files to replace the installation.";break;
@@ -351,10 +394,12 @@ internal sealed partial class Launcher : Form {
             case Hit.Regeneration:regen=true;break;
             case Hit.Boomstick:regen=false;break;
             case Hit.Primary:
-                if(!regen){if(playable)Play();else Choose(false);}
+                if(game!=null)ReturnToGame();
+                else if(!regen){if(playable)Play();else Choose(false);}
                 break;
             case Hit.Secondary:
-                if(!regen){if(playable)Run(null);else Choose(true);}
+                if(game!=null){help=true;ReportBug();}
+                else if(!regen){if(playable)Run(null);else Choose(true);}
                 break;
             }
             break;
@@ -389,11 +434,43 @@ internal sealed partial class Launcher : Form {
         CheckInstalled();
         if(!playable)return;
         try {
-            var info=new ProcessStartInfo(GameExe){WorkingDirectory=home,UseShellExecute=false};
             music.Stop();
-            game=Process.Start(info);
+            StartSession();
             Hide();
         }catch(Exception){PreviewMusic();error="Could not start the game. Check your files or try importing again.";}
+    }
+    void StartSession(){
+        var info=new ProcessStartInfo(GameExe){WorkingDirectory=home,UseShellExecute=false};
+        info.EnvironmentVariables["BOOMSTICK_LAUNCHER_WINDOW"]=Handle.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        supportStatus=updateTag=status="";
+        game=Process.Start(info);
+    }
+    // RecompLauncher starts straight in the game. Pump the same hidden launcher
+    // window while it runs and pass the game's exit code back to the library.
+    internal static int PlayManaged(){
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        using(var app=new Launcher()){
+            app.playOnly=true;
+            app.StartSession();
+            app.timer.Start();
+            Application.Run();
+            return app.gameExitCode;
+        }
+    }
+    bool IsGameWindow(IntPtr window){
+        int owner;
+        return game!=null && window!=IntPtr.Zero && !game.HasExited &&
+               GetWindowThreadProcessId(window,out owner)!=0 && owner==game.Id;
+    }
+    void ReturnToGame(){
+        if(IsGameWindow(gameWindow)){
+            if(IsIconic(gameWindow))ShowWindow(gameWindow,9);
+            SetForegroundWindow(gameWindow);
+        }
+        options=null;optionCapture=help=regen=false;
+        ClearFocus();
+        Hide();
     }
     internal static string Quote(string path){
         // Windows command line argument quoting for a root directory such as D:\.
@@ -447,6 +524,10 @@ internal sealed partial class Launcher : Form {
         if(signal!="")try{File.WriteAllText(signal,"cancel");}catch(Exception){cancel=false;}
     }
     protected override void OnFormClosing(FormClosingEventArgs e){
+        if(game!=null && e.CloseReason==CloseReason.UserClosing){
+            e.Cancel=true;
+            ReturnToGame();
+        }
         if(busy && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;quitting=true;Stop();}
         base.OnFormClosing(e);
     }
@@ -518,6 +599,7 @@ internal sealed partial class Launcher : Form {
         if(help)ActivateHit(Hit.Dismiss);
         else if(busy)Stop();
         else if(regen)ActivateHit(Hit.Boomstick);
+        else if(game!=null)ReturnToGame();
         else if(ready && repair){repair=false;CheckInstalled();status=error="";Invalidate();}
         else { ClearFocus();Invalidate(); }
     }
@@ -543,12 +625,18 @@ internal sealed partial class Launcher : Form {
             case Keys.Enter:case Keys.Space:
                 if(keys || (!busy && (!regen || help))) ActivateHit(keys?selection:First());return true;
             case Keys.Escape:Back();return true;
-            case Keys.F1:ActivateHit(Hit.Help);return true;
+            case Keys.F1:
+                if(game==null)ActivateHit(Hit.Help);
+                else if((m.LParam.ToInt64() & (1L<<30))==0)ReturnToGame();
+                return true;
             case Keys.Control|Keys.Tab:ActivateHit(regen?Hit.Boomstick:Hit.Regeneration);return true;
         }
         return base.ProcessCmdKey(ref m,k);
     }
     [DllImport("user32.dll")]static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int RegisterWindowMessage(string name);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern bool PostMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
+    [DllImport("user32.dll")]static extern int GetWindowThreadProcessId(IntPtr window,out int pid);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr FindWindow(string cls,string title);
     [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int n);
@@ -562,11 +650,16 @@ internal sealed partial class Launcher : Form {
     }
     void Poll(){
         if(music.Failed!=musicError){musicError=music.Failed;Invalidate();}
-        if(game!=null){
-            if(!game.HasExited)return;
-            if(game.ExitCode!=0)error="The game closed unexpectedly. Verify your files before trying again.";
-            game.Dispose();game=null;prev=-1;Show();ReadProfile();Activate();Invalidate();return;
+        if(game!=null && game.HasExited){
+            gameExitCode=game.ExitCode;
+            game.Dispose();game=null;gameWindow=IntPtr.Zero;prev=-1;
+            if(playOnly){Close();Application.ExitThread();return;}
+            if(gameExitCode!=0)error="The game closed unexpectedly. Verify your files before trying again.";
+            status="";
+            if(options==null)ReadProfile();
+            Show();Activate();Invalidate();return;
         }
+        if(game!=null && !Visible)return;
         if(!ContainsFocus||!Enabled||drag||Capture){prev=-1;return;}
         Controller.Pad pad;
         int kind=Controller.Poll(out pad);

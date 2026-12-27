@@ -62,6 +62,8 @@ internal static class Support {
         if(game!=null){
             var samples=Regex.Matches(game,@"\bSURV map=\d{1,3} wave=\d{1,7} sec=\d{1,7} fps=\d{1,4} slow=\d{1,6} audio_ms=\d{1,5} underruns=\d{1,9}\b");
             if(samples.Count!=0)info+="\n"+samples[samples.Count-1].Value;
+            var audio=Regex.Matches(game,@"\b(?:F1|L3\+R3) audio_ms=\d{1,6} underruns=\d{1,10}\b");
+            if(audio.Count!=0)info+="\n"+audio[audio.Count-1].Value;
         }
         string name="Boomstick-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,6)+".zip";
         string body="## What happened?\n\n\n## How can we reproduce it?\n1. \n\n## What did you expect?\n\n\n"+
@@ -94,15 +96,17 @@ internal sealed partial class Launcher {
         try{
             string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                        "Evil Dead Launcher","Reports");
-            // Easy Setup and --play skip the launcher window. When the player
-            // opens it directly afterwards, pick the most recent session.
+            // A live game always reports its own logs. Only fall back to the
+            // latest library session when opening the launcher after a run.
             string library=RecompLauncher.Storage??Path.Combine(root,"recompdata");
             string managedHome=Path.Combine(library,"Boomstick");
-            bool managed=RecompLauncher.Storage!=null ||
-                File.GetLastWriteTimeUtc(Path.Combine(managedHome,"xbox_kernel.log"))>
-                    File.GetLastWriteTimeUtc(Path.Combine(home,"xbox_kernel.log")) ||
-                (!File.Exists(Path.Combine(home,"xbox_kernel.log")) &&
-                 File.GetLastWriteTimeUtc(Path.Combine(library,"Setup.log"))>File.GetLastWriteTimeUtc(Path.Combine(data,"Setup.log")));
+            bool managed=RecompLauncher.Storage!=null;
+            if(!managed && game==null){
+                string localLog=Path.Combine(home,"xbox_kernel.log");
+                managed=File.GetLastWriteTimeUtc(Path.Combine(managedHome,"xbox_kernel.log"))>File.GetLastWriteTimeUtc(localLog) ||
+                    (!File.Exists(localLog) && File.GetLastWriteTimeUtc(Path.Combine(library,"Setup.log"))>
+                                               File.GetLastWriteTimeUtc(Path.Combine(data,"Setup.log")));
+            }
             zip=Support.CreateReport(managed?managedHome:home,managed?library:data,folder,managed,out url);
         }catch(Exception){
             supportStatus="Couldn’t save logs. Check free space and write access in Local AppData, then try again.";
