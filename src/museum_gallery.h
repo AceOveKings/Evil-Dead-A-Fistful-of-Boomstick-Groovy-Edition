@@ -3,6 +3,7 @@
 #include <array>
 #include <string>
 #include <vector>
+#include "sword_lightning.h"
 struct ID3D11Device;
 struct ID3D11DeviceContext;
 extern "C" {
@@ -34,6 +35,14 @@ struct MuseumExhibit {
     bool royal{};
     uint32_t recollection{};  // Optional Ash recording on inspection.
 };
+// The gallery packs props in station space, independently of Ash's rig.
+// Use the same guard, curved edge and point for the case and inspection.
+inline lightning::Blade museum_sword_blade(const MuseumExhibit &s) {
+    auto point=[&](float u,float y,float front) -> lightning::Point {
+        return {s.x-u*s.nz+front*s.nx,s.floor+y,s.z+u*s.nx+front*s.nz};
+    };
+    return {point(-3.09f,8.24f,0),point(.92f,7.80f,-.09f),point(4.93f,8.77f,-.22f)};
+}
 const MuseumExhibit *museum_exhibit(int id);
 const MuseumExhibit *museum_royal_exhibit();
 float museum_reveal_light();

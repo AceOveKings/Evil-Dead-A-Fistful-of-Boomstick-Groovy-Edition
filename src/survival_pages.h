@@ -13,7 +13,9 @@ enum class Grade { common, rare, legendary, cursed };
 enum class Sign { gun, saw, health, mana, spell, shells, drum, fire, crown, shot, sword };
 enum class Power {
     boomstick, groovy, shop, buckshot, insurance, apprentice, survivor, bloodbath, drum, king,
-    pact, trigger, bloodMoney, focus, steel, buck, fire, firstAid, hoard, vengeance, ammo, count
+    pact, trigger, bloodMoney, focus, steel, buck, fire, firstAid, hoard, vengeance, ammo,
+    sharpen, motor, blade, electric, spade, barrel, siphon, torch,
+    pistolAmmo, gatlingAmmo, grape, launcherAmmo, count
 };
 struct Page {
     const wchar_t *title;
@@ -59,6 +61,7 @@ private:
     bool started=false, shown=false, released=false, armed=false;
 };
 
+struct Loot { unsigned item, quantity; };
 struct Book {
     // Nothing in this object is a profile setting or a save-game field.
     std::array<unsigned,unsigned(Power::count)> ranks{};
@@ -68,6 +71,7 @@ struct Book {
     float grace=0;
     unsigned rank(Power id) const { return ranks[unsigned(id)]; }
     unsigned random(unsigned bound);
+    Loot rollDrop(unsigned previous);
     void vitals(Spread &view) const;
     void deal(Spread &view, const Spread *previous);
     void apply(Choice choice);

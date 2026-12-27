@@ -8,6 +8,11 @@ target_compile_features(cheat_codes PRIVATE cxx_std_17)
 target_include_directories(cheat_codes PRIVATE ../src)
 add_test(NAME cheat_codes COMMAND cheat_codes)
 
+add_executable(combat_remains combat_remains.cpp)
+target_compile_features(combat_remains PRIVATE cxx_std_17)
+target_include_directories(combat_remains PRIVATE ../src)
+add_test(NAME combat_remains COMMAND combat_remains)
+
 add_executable(subtitle_layout subtitle_layout.cpp)
 target_compile_features(subtitle_layout PRIVATE cxx_std_17)
 target_include_directories(subtitle_layout PRIVATE ../src)

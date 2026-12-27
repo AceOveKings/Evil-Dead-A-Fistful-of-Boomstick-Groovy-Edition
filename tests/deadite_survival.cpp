@@ -1,8 +1,10 @@
 // Run the same mission builder and progress code used by the Arcade hooks.
 // No Xbox data or live save directory is needed.
 #include "survival.h"
+#include "sound_event.h"
 #include "cheat_codes.h"
 #include "survival_pages.h"
+#include "sword_lightning.h"
 #include "survival_music.h"
 static bool musicActive;
 extern "C" void survival_music_start(unsigned) { musicActive=true; }
@@ -227,6 +229,21 @@ static int checkPages() {
     owns(4)=owns(15)=1;
     mem(0x162aa4+15*80)=2; mem(0x162aa4+17*80)=8;
     mem(0x163610)=1; mem<int16_t>(0x163614)=34; mem<int16_t>(0x163616)=2;
+    // Test a fixed random stream independently of the upgrade offers.
+    Book loot;
+    unsigned lastItem=0;
+    bool found[371]{};
+    for (int i=0;i<1024;++i) {
+        const auto drop=loot.rollDrop(lastItem);
+        CHECK(drop.item!=lastItem && drop.item<=370);
+        CHECK(drop.item==101 ? drop.quantity==8 :
+              (drop.item==370 || (drop.item>=200 && drop.item<=210)) && drop.quantity==1);
+        found[lastItem=drop.item]=true;
+    }
+    for (int id:{101,200,201,203,204,205,206,210,370}) CHECK(found[id]);
+    hp=cap;
+    for (int i=0;i<256;++i) CHECK(loot.rollDrop(0).item!=370);
+    hp=550;
     Book b;
     b.apply({P::insurance}); b.apply({P::focus});
     CHECK(hp==750 && cap==1000 && mana==125 && maxMana==125);
@@ -235,6 +252,13 @@ static int checkPages() {
     CHECK(hp==800 && mana==9);
     b.apply({P::apprentice,3}); b.apply({P::shop,25});
     CHECK(mem(0x16041e4+12)==1 && mana==125 && owns(25) && rounds(7)==120);
+    bool gatling=false;
+    for (int i=0;i<256;++i) {
+        const auto drop=b.rollDrop(101);
+        CHECK(drop.item!=370 && drop.item!=101); // Blood Money, last drop was shells
+        if (drop.item==107) { CHECK(drop.quantity==30); gatling=true; }
+    }
+    CHECK(gatling);
     b.apply({P::pact});
     CHECK(hp==750 && cap==750 && b.strike(19,40,enemy,ash)==80);
     b.apply({P::groovy}); b.apply({P::boomstick}); b.apply({P::buck});
@@ -243,7 +267,15 @@ static int checkPages() {
     CHECK(b.strike(0,40,enemy,enemy)==40 && b.defend(100)==92);
     b.apply({P::king}); CHECK(b.defend(1200)==0 && b.savedOnce && hp==400);
     CHECK(b.defend(900)==0); b.grace=0; CHECK(b.defend(900)>400);
+    b.apply({P::steel}); // Can't jump from the starter saw to diamond.
+    CHECK(!b.rank(P::steel) && owns(4) && !owns(7));
+    b.apply({P::sharpen});
+    CHECK(owns(5) && !owns(4) && b.strike(6,100,enemy,ash)==180);
+    CHECK(b.strike(47,150,enemy,ash)==180 && b.strike(6,100,enemy,enemy)==100);
+    b.apply({P::motor});
+    CHECK(owns(6) && !owns(5) && b.strike(6,100,enemy,ash)==216);
     b.apply({P::drum}); b.apply({P::steel}); b.apply({P::buckshot}); b.apply({P::fire});
+    CHECK(!owns(6) && b.strike(6,100,enemy,ash)==240 && b.strike(10,3,enemy,ash)==8);
     CHECK(mem(0x16040a4)==17 && mem(0x16040a8)==7 && mem(0x16040ac)==17);
     CHECK(!owns(4) && !owns(15) && owns(7) && owns(17) && rounds(1)==76 && rounds(2)==12 && rounds(3)==12);
     b.restore();
@@ -252,6 +284,77 @@ static int checkPages() {
     CHECK(mem(0x16040a4)==15 && mem(0x16040a8)==4 && mem(0x16040ac)==15);
     CHECK(!mem(0x16041e4+12) && !rounds(7) && rounds(1)==36 && !rounds(2) && !rounds(3));
     CHECK(b.strike(4,100,enemy,ash)==100 && b.defend(100)==100);
+    // Only deal a weapon when its prerequisite is present. Exercise the
+    // same offer path as the book, including both guaranteed rarities.
+    auto offered=[&](P power,unsigned item=0u,unsigned wave=10u) {
+        for (int i=0;i<512;++i) {
+            Spread v{};
+            v.wave=wave;
+            b.deal(v,nullptr);
+            for (auto c:v.choices) if (c.power==power && c.item==item) return true;
+        }
+        return false;
+    };
+    for (auto p:{P::spade,P::blade,P::electric,P::siphon,P::barrel,P::torch,P::motor,P::steel,
+                 P::pistolAmmo,P::gatlingAmmo,P::grape,P::launcherAmmo}) {
+        CHECK(!offered(p));
+        b.apply({p});
+        CHECK(!b.rank(p));
+    }
+    CHECK(!offered(P::drum,0,4) && offered(P::drum,0,5));
+    for (unsigned id:{3,5,6,7,9,10,12,14,16,17,20,21,24}) CHECK(!offered(P::shop,id));
+    for (unsigned id:{2,8,11,13,18,19,23,25,26}) {
+        CHECK(offered(P::shop,id) && *itemName({P::shop,id}));
+        b.apply({P::shop,id});
+        CHECK(owns(id) && !offered(P::shop,id));
+    }
+    CHECK(!offered(P::launcherAmmo) && rounds(13)==6 && rounds(14)==6 && !rounds(15));
+    CHECK(offered(P::shop,22)); b.apply({P::shop,22});
+    CHECK(rounds(13)==12 && rounds(14)==12 && rounds(15)==6 && !owns(21));
+    for (auto p:{P::pistolAmmo,P::gatlingAmmo,P::grape,P::launcherAmmo}) {
+        CHECK(offered(p));
+        b.apply({p});
+    }
+    CHECK(rounds(4)==48 && rounds(5)==24 && rounds(6)==24);
+    CHECK(rounds(7)==120 && rounds(8)==60 && rounds(9)==60);
+    CHECK(!rounds(10) && rounds(11)==18 && rounds(12)==12);
+    CHECK(rounds(13)==18 && rounds(14)==18 && rounds(15)==12);
+    auto &left=mem(0x16040a4), &right=mem(0x16040a8), &last=mem(0x16040ac);
+    left=last=8; right=11;
+    CHECK(offered(P::blade) && !offered(P::electric));
+    b.apply({P::blade}); CHECK(left==9 && last==9 && !owns(8) && offered(P::electric));
+    b.apply({P::electric}); CHECK(left==10 && last==10 && !owns(9));
+    CHECK(b.strike(36,15,enemy,ash)==30 && b.strike(53,30,enemy,ash)==60);
+    CHECK(b.strike(36,15,enemy,enemy)==15 && b.strike(9,20,enemy,ash)==20);
+    b.apply({P::shop,8}); CHECK(!owns(8) && !offered(P::shop,8));
+    CHECK(offered(P::siphon)); b.apply({P::siphon});
+    CHECK(right==12 && !owns(11) && rounds(10)==100 && !offered(P::shop,11));
+    CHECK(offered(P::spade)); b.apply({P::spade});
+    CHECK(left==10 && !owns(2) && owns(3) && !offered(P::shop,2));
+    left=3; CHECK(b.strike(11,50,enemy,ash)==75);
+    right=23;
+    CHECK(offered(P::torch)); b.apply({P::torch});
+    CHECK(right==24 && !owns(23) && rounds(16)==200 && !offered(P::shop,23));
+    left=last=13;
+    mem<int16_t>(0x1603e54+16*13)=2;
+    CHECK(offered(P::barrel)); b.apply({P::barrel});
+    CHECK(left==14 && last==14 && !owns(13) && mem<int16_t>(0x1603e54+16*14)==2);
+    CHECK(b.strike(9,20,enemy,ash)==30 && b.strike(40,40,enemy,ash)==60 && b.strike(41,50,enemy,ash)==75);
+    CHECK(!offered(P::shop,13) && !offered(P::barrel) && offered(P::pistolAmmo));
+    b.apply({P::hoard});
+    CHECK(rounds(4)==96 && rounds(5)==48 && rounds(6)==48 && rounds(10)==200 && rounds(16)==300);
+    CHECK(rounds(13)==24 && rounds(14)==24 && rounds(15)==18); // Shared stocks refill once.
+    for (int i=0;i<4096;++i) {
+        auto drop=b.rollDrop(lastItem);
+        CHECK(drop.item!=lastItem && drop.item<=370 && drop.quantity);
+        found[lastItem=drop.item]=true;
+    }
+    for (int i=4;i<=16;++i) CHECK(found[100+i]);
+    b.restore();
+    CHECK(left==15 && right==4 && last==15 && !mem<int16_t>(0x1603e54+16*13));
+    for (int i=2;i<=26;++i) CHECK(owns(i)==unsigned(i==4 || i==15));
+    for (int i=2;i<=16;++i) CHECK(!rounds(i) && !mem(0x163600+16*i));
+    CHECK(!b.rank(P::electric) && offered(P::shop,8) && !offered(P::blade));
     // Exhaust the finite rewards, including the caster prerequisites.
     for (unsigned w=1;w<501;++w) {
         Spread spread{};
@@ -276,6 +379,17 @@ static int checkPages() {
     return 0;
 }
 int main() {
+    for (unsigned attack:{36u,53u,54u}) {
+        CHECK(lightning::swordHit(10,attack));
+        CHECK(!lightning::swordHit(9,attack));
+    }
+    CHECK(!lightning::swordHit(10,8));
+    // A rotated prop should carry all three arc anchors with it.
+    const float pose[]={0,1,0,0,-1,0,0,0,0,0,1,0,100,20,40,1};
+    const auto edge=lightning::transform(pose);
+    CHECK(edge.guard[1]>20 && edge.guard[1]<20.3f);
+    CHECK(edge.middle[1]>22 && edge.middle[1]<23 && edge.tip[1]>24.9f);
+    CHECK(edge.guard[0]>100 && edge.tip[2]<39);
     CHECK(checkPageInput()==0);
     CHECK(checkPages()==0);
     CHECK(checkArenas()==0);
@@ -292,16 +406,16 @@ int main() {
     mem<float>(victim+0x9c)=2.f;
     mem<float>(victim+0xa0)=3.5f;
     mem(0x165a08c)=1;
-    SurvivalScroll scroll{};
+    SurvivalDrop drop{};
     CHECK(!survival_cast_boost(5) && !survival_free_ammo());
     // Regular Arcade uses the same boot, but keeps its own score, native
     // scrolls, matching sprites and inventory. No Survival UI or ammo boost.
     survival_arcade_tick(1,1);
     for (int i=1;i<=4;++i) {
         survival_scored_kill(victim);
-        CHECK(survival_take_scroll(&scroll)==(i==4));
+        CHECK(survival_take_drop(&drop)==(i==4));
     }
-    CHECK(scroll.item==205 && survival_cast_boost(5) && !survival_cast_boost(6));
+    CHECK(drop.item==205 && drop.quantity==1 && survival_cast_boost(5) && !survival_cast_boost(6));
     CHECK(!survival::counters().wave && survival::counters().speedAlpha==256);
     CHECK(!survival_active() && survival_move_scale()==1.25f);
     for (int i=0;i<165;++i) survival_arcade_tick(1,1);
@@ -353,36 +467,57 @@ int main() {
         mem<uint8_t>(row+33)=(model==8 || model==9) ? 8 : (model==10 || model==11) ? 6 :
             (model==12 || model==67) ? 4 : (model==55 || model==56) ? 5 : 3;
     }
+    using game_audio::eventHash;
+    CHECK(!survival_skip_sound(eventHash("AI_RUN_CONC")));
+    CHECK(!survival_skip_sound(eventHash("AI_RUN_CONC")));
     CHECK(survival_begin(6));
     survival_map();
     CHECK(strstr(&mem<char>(0x163e5a0),"BOSS1.BIN"));
     CHECK(survival_mission()<425 && mem<uint16_t>(0x5028)==4);
     CHECK(mem<uint16_t>(0x165a178)==4 && !survival::activeArena());
+    CHECK(!survival_skip_sound(eventHash("AI_RUN_CONC")));
+    CHECK(!survival_skip_sound(eventHash("SPELL_LIGHT_M_HIT")));
+    for (int i=0;i<24;++i) {
+        CHECK(survival_skip_sound(eventHash("AI_WALK_STONE")));
+        CHECK(survival_skip_sound(eventHash("BLOODY_FEET")));
+        CHECK(survival_skip_sound(eventHash("SPELL_LIGHT_M_HIT")));
+        CHECK(!survival_skip_sound(eventHash("SHOTGUN_FIRE")));
+        CHECK(!survival_skip_sound(eventHash("CHAINSAW_THRUST")));
+    }
     const auto fresh=display();
     CHECK(survival::counters().wave==1 && !survival::counters().seconds && !survival::counters().kills);
     CHECK(fresh.find("0:00")!=std::string::npos && fresh.find("Wave 1 ")!=std::string::npos);
+    unsigned dropped=0;
     for (unsigned i=1;i<=4;++i) {
         mem<uint16_t>(0x165a09c)=uint16_t(i);
         survival_scored_kill(victim);
-        CHECK(survival_take_scroll(&scroll)==(i==4));
+        if (survival_take_drop(&drop)) {
+            CHECK(i>=2 && !dropped);
+            dropped=i;
+        }
     }
-    CHECK(scroll.x==1.5f && scroll.y==2.f && scroll.z==3.5f && scroll.item>=200 && scroll.item<=210);
+    CHECK(dropped && drop.x==1.5f && drop.y==2.f && drop.z==3.5f);
+    CHECK(drop.item==101 ? drop.quantity==8 : drop.item>=200 && drop.item<=210 && drop.quantity==1);
     survival_scored_kill(victim);
-    CHECK(!survival_take_scroll(&scroll));
+    CHECK(!survival_take_drop(&drop));
     mem<uint16_t>(0x165a09c)=0;
-    survival_scroll_allocated(slot,1);
+    survival_drop_allocated(slot,1);
     CHECK(survival_is_drop(slot) && !survival_is_drop(slot+0x104));
-    CHECK(survival_scroll_age(slot)==1 && !survival_cast_boost(3));
+    CHECK(survival_drop_age(slot)==1 && !survival_cast_boost(3));
     CHECK(survival_cast_boost(5) && survival_cast_boost(6));
     mem(0x1628158)=1;
     for(unsigned i=0;i<10000;++i) survival_tick(3,0);
     CHECK(!events && display()==fresh);
     mem(0x1628158)=0;
-    CHECK(survival_scroll_age(slot)==1 && survival_move_scale()==1.25f && survival_free_ammo());
+    CHECK(survival_drop_age(slot)==1 && survival_move_scale()==1.25f && survival_free_ammo());
     CHECK(survival::counters().speedAlpha==256 && survival::counters().ammoAlpha==256);
     for(unsigned i=1;i<=4500;++i) {
         strength=120-int32_t(i);
         survival_tick(1,0);
+        if (i==1) CHECK(survival_skip_sound(eventHash("AI_WALK_MUD")));
+        if (i==2) CHECK(!survival_skip_sound(eventHash("AI_RUN_CARPET")) &&
+                        survival_skip_sound(eventHash("SPELL_LIGHT_M_HIT")));
+        if (i==3) CHECK(!survival_skip_sound(eventHash("SPELL_LIGHT_M_HIT")));
         auto buffs=survival::counters();
         if (i==105) CHECK(buffs.strengthAlpha==128 && buffs.speedAlpha==256 && buffs.ammoAlpha==256);
         if (i==120) CHECK(!buffs.strengthAlpha && survival_free_ammo() && survival_move_scale()==1.25f);
@@ -391,9 +526,9 @@ int main() {
         if (i==270) CHECK(buffs.ammoAlpha==256 && survival_free_ammo());
         if (i==285) CHECK(buffs.ammoAlpha==128 && survival_free_ammo());
         if (i==300) CHECK(!buffs.ammoAlpha && !survival_free_ammo());
-        if (i==600) CHECK(survival_scroll_age(slot)==SURVIVAL_SCROLL_TICKS);
+        if (i==600) CHECK(survival_drop_age(slot)==SURVIVAL_DROP_TICKS);
     }
-    survival_scroll_allocated(slot,0);
+    survival_drop_allocated(slot,0);
     CHECK(!survival_is_drop(slot));
     mem(0x165a08c)=0;
     for(unsigned i=0;i<9000;++i) survival_tick(.5f,0);
@@ -451,6 +586,8 @@ int main() {
     CHECK(display(2)=="Gold medal" && seconds==900);
     using namespace survival;
     unsigned last=0;
+    unsigned totalKills=0, lastDrop=0, lastLoot=0;
+    mem(0x165a08c)=1;
     bool seen[78]={};
     auto command=[](unsigned offset){return mem<uint16_t>(0x6000+2*offset);};
     for(unsigned wave=1;wave<=10000;++wave) {
@@ -481,7 +618,19 @@ int main() {
         CHECK(damage>=100 && damage>=int(last) && damage<=300);
         last=damage;
         CHECK(survival_damage(-1)==-1);
-        mem<uint16_t>(0x165a09c)=uint16_t(n);
+        // The drop schedule spans waves even though the native kill count resets.
+        for (unsigned k=1;k<=n;++k) {
+            mem<uint16_t>(0x165a09c)=uint16_t(k);
+            survival_scored_kill(victim);
+            const unsigned gap=++totalKills-lastDrop;
+            CHECK(gap<=(lastDrop ? 7u : 4u));
+            if (survival_take_drop(&drop)) {
+                CHECK(gap>=(lastDrop ? 3u : 2u) && drop.item!=lastLoot);
+                lastDrop=totalKills;
+                lastLoot=drop.item;
+                CHECK(!survival_take_drop(&drop));
+            }
+        }
         mem<uint16_t>(0x161ae6a)=2;
         survival_advance(0x161ae68);
         mem<uint16_t>(0x161ae6a)=3;
@@ -530,7 +679,8 @@ int main() {
         CHECK(mem<uint16_t>(0x161ae6a)==0 && mem<uint16_t>(0x161ae14)<=425+3000);
     }
     for (int model : {8,9,10,11,12,28,36,38,39,41,46,49,52,53,55,56,67}) CHECK(seen[model]);
-    CHECK(kills>=250 && last>100);
+    CHECK(kills>=250 && last>100 && lastDrop>0);
+    mem(0x165a08c)=0;
     CHECK(display().find("Wave 10001")!=std::string::npos);
     survival_finish(0); survival_leave();
     CHECK(survival_take_results());

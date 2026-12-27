@@ -77,10 +77,26 @@ A or Cross also skips the opening logos and demo.
 
 Verify Files checks your installation without a disc. To import again,
 open ? and choose Import again. A previous installation is kept beside
-the new one as a backup. Keep only backups you still need. For a new
-standalone release, extract to a new folder. Standalone saves are in
-%LOCALAPPDATA%\xboxrecomp and setup diagnostics are in Data\Setup.log.
-RecompLauncher writes its setup diagnostics to recompdata\Setup.log.
+the new one as a backup. Standalone saves are in %LOCALAPPDATA%\xboxrecomp.
+
+Press F1 or choose ? for Help & updates.
+
+Check for updates looks for a newer Windows build on GitHub. Select
+Install & restart to download and verify it. If the game content changed,
+the launcher rebuilds it from your imported files. Leave the launcher open
+until it restarts. The previous files are kept in .update-...\previous.
+If you use RecompLauncher, update through your library instead.
+
+Report a bug opens a GitHub issue form and selects a ZIP in Explorer.
+Tell us where you were, what happened and how to reproduce it. Review
+the ZIP before dragging it onto the form. Wait for the attachment to
+finish before submitting. Anyone can read the issue and its attachments.
+
+Reports are saved in %LOCALAPPDATA%\Evil Dead Launcher\Reports. They
+include system and build details and the last 256 KiB of each available
+log (Boomstick\xbox_kernel.log and Data\Setup.log). RecompLauncher keeps
+its logs under its data folder. Report crashes before starting another
+game, as the next session replaces the game log.
 
 Regeneration is a Coming Soon preview. Only Boomstick is playable.
 Credits are in Data\Credits.md. The project source is in Data\Source.zip.

@@ -218,11 +218,12 @@ internal static class Art {
         Caps(g,regen?"2 0 0 5":"2 0 0 3",262,y,40,11,Paper);
         Line(g,Fade(Color.White,40),1,60,630,1060,630);
     }
-    static readonly string BuildLabel="R C  "+typeof(Launcher).Assembly.GetName().Version.Revision;
+    static readonly int Revision=typeof(Launcher).Assembly.GetName().Version.Revision;
+    static readonly string BuildLabel=Revision==0?Support.Version:"R C  "+Revision;
     internal static void Version(Graphics g){
         Caps(g,"W I N D O W S   x 6 4",897,659,95,10,Dim);
         Fill(g,Fade(Paper,96),1007,657,1,14);
-        Caps(g,BuildLabel,1025,659,32,10,Dim);
+        Caps(g,BuildLabel,1025,659,Revision==0?50:32,10,Dim);
     }
     public static Rectangle TabRect(int i){return i==0?new Rectangle(252,0,276,82):new Rectangle(528,0,212,82);}
     static void OptionsBackdrop(Graphics g,Rectangle area){
@@ -347,20 +348,30 @@ internal static class Art {
         using (var b = new SolidBrush(ready?RGB(0x8bc09b):RGB(0xd3ac69)))g.FillEllipse(b,61,661,7,7);
         Text(g,text,79,645,750,37,14,Dim,true);
     }
-    public static void Panel(Graphics g, bool drag){
+    public static void Panel(Graphics g,bool drag,string tag,string message){
         using(var shade=new SolidBrush(Fade(Color.Black,182)))g.FillRectangle(shade,g.VisibleClipBounds);
-        Fill(g,RGB(0x131519),249,137,622,428);
-        Line(g,Accent,3,249,138,871,138);
         if(drag){
+            Fill(g,RGB(0x131519),249,137,622,428);
+            Line(g,Accent,3,249,138,871,138);
             Glyph(g,"iso",560,300,Accent);
             Text(g,"Drop your Xbox ISO or game folder",275,322,570,50,23,Paper,true,true);
             return;
         }
-        Text(g,"Setup help",290,161,535,49,29,Paper,true);
-        Text(g,"Choose your copy of A Fistful of Boomstick",290,220,540,32,18,Paper,true);
-        Text(g,"Select an original Xbox ISO or XISO, or choose the extracted folder containing Default.xbe. You can also drop either onto the launcher.",290,256,530,69,16,Dim);
-        Text(g,"Everything stays on this PC",290,341,540,35,18,Paper,true);
-        Text(g,"Allow 5 GB of free space in a writable folder. Setup runs offline and can take several minutes. Keep this folder together. You can play without the disc image after setup.",290,375,535,83,16,Dim);
+        Fill(g,RGB(0x131519),216,88,688,533);
+        Line(g,Accent,3,216,89,904,89);
+        Text(g,"Help & updates",254,105,390,51,30,Paper,true);
+        Text(g,"Groovy Edition  "+Support.Version,632,113,250,37,16,Dim,true,true);
+        foreach(int y in new[]{162,289,395,506})Line(g,RGB(0x393738),1,256,y,864,y);
+        Text(g,"Setting up Boomstick",254,172,386,29,19,Paper,true);
+        Text(g,"Drop your Xbox ISO, XISO or folder containing Default.xbe onto the launcher. Setup runs offline and needs 6 GB of free space.",254,200,383,77,16,Dim);
+        Text(g,tag==""?"Game & launcher updates":tag+" is available",254,300,386,29,19,Paper,true);
+        Text(g,tag!=""?"The launcher will verify the download, keep a backup and restart. Your saves stay in place.":
+            RecompLauncher.Storage==null?"Check GitHub for a newer release. You choose when to download and install it.":
+            "Check GitHub for a newer release. Install updates through RecompLauncher.",254,329,383,51,16,Dim);
+        Text(g,"Found a bug?",254,406,383,30,19,Paper,true);
+        Text(g,"Opens a public GitHub issue form. Review the log ZIP, then drag it onto the form before posting.",254,434,383,62,16,Dim);
+        Text(g,message==""?"Logs stay on your PC until you share them.":message,254,514,435,91,16,
+             message==""?Dim:RGB(0xf4cf94),message!="");
     }
 }
 }

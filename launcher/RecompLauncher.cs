@@ -27,10 +27,10 @@ internal static class RecompLauncher {
         Environment.SetEnvironmentVariable("RECOMP_SAVE_DIR",profile);
     }
 
-    internal static ProcessStartInfo Worker(string args){
+    internal static ProcessStartInfo Worker(string args,string script="offline.py"){
         string bin=Path.Combine(Root,@"Data\Runtime");
         var info=new ProcessStartInfo(Path.Combine(bin,"python.exe")){
-            Arguments="-I -B -u -X utf8 "+Launcher.Quote(Path.Combine(bin,"offline.py"))+" "+args,
+            Arguments="-I -B -u -X utf8 "+Launcher.Quote(Path.Combine(bin,script))+" "+args,
             WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true,
             RedirectStandardOutput=true,StandardOutputEncoding=Encoding.UTF8
         };

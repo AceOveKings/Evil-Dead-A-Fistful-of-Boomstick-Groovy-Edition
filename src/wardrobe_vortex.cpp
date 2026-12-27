@@ -1,4 +1,5 @@
 #include "wardrobe_portal.h"
+#include "sword_lightning.h"
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -138,20 +139,22 @@ struct VortexRenderer {
             device->CreateShaderResourceView(sheet.Get(),nullptr,&lightning);
     }
 
-    bool load(ID3D11Device *device) {
-        auto compile=[](const char *entry,const char *profile,ComPtr<ID3DBlob> &code) {
+    bool load(ID3D11Device *device,const char *source=shader,bool additive=false) {
+        auto compile=[source](const char *entry,const char *profile,ComPtr<ID3DBlob> &code) {
             ComPtr<ID3DBlob> error;
-            const HRESULT hr=D3DCompile(shader,sizeof(shader)-1,"Wardrobe vortex",nullptr,nullptr,
+            const HRESULT hr=D3DCompile(source,strlen(source),"Lightning",nullptr,nullptr,
                 entry,profile,D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&code,&error);
             if (FAILED(hr) && error) std::fprintf(stderr,"[WARDROBE] %s\n",static_cast<const char*>(error->GetBufferPointer()));
             return SUCCEEDED(hr);
         };
         ComPtr<ID3DBlob> v,p;
-        if (!compile("vortexVS","vs_4_0",v) || !compile("vortexPS","ps_4_0",p) ||
+        if (!compile(additive ? "bladeVS" : "vortexVS","vs_4_0",v) ||
+            !compile(additive ? "bladePS" : "vortexPS","ps_4_0",p) ||
             FAILED(device->CreateVertexShader(v->GetBufferPointer(),v->GetBufferSize(),nullptr,&vs)) ||
             FAILED(device->CreatePixelShader(p->GetBufferPointer(),p->GetBufferSize(),nullptr,&ps))) return false;
         D3D11_BUFFER_DESC buffer{};
-        buffer.ByteWidth=sizeof(VortexFrame); buffer.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
+        buffer.ByteWidth=additive ? 4*sizeof(::lightning::Clip) : sizeof(VortexFrame);
+        buffer.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
         D3D11_DEPTH_STENCIL_DESC z{};
         z.DepthEnable=TRUE; z.DepthFunc=D3D11_COMPARISON_LESS_EQUAL;
         D3D11_BLEND_DESC b{};
@@ -160,12 +163,18 @@ struct VortexRenderer {
         rt.SrcBlendAlpha=D3D11_BLEND_ONE; rt.DestBlendAlpha=D3D11_BLEND_INV_SRC_ALPHA;
         rt.BlendOp=rt.BlendOpAlpha=D3D11_BLEND_OP_ADD;
         rt.RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_ALL;
+        if (additive) {
+            rt.SrcBlend=rt.DestBlend=D3D11_BLEND_ONE;
+            rt.RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_RED|D3D11_COLOR_WRITE_ENABLE_GREEN|D3D11_COLOR_WRITE_ENABLE_BLUE;
+        }
         loadLightning(device);
         return SUCCEEDED(device->CreateBuffer(&buffer,nullptr,&constants)) &&
                SUCCEEDED(device->CreateBlendState(&b,&blend)) && SUCCEEDED(device->CreateDepthStencilState(&z,&depth));
     }
 };
 }
+
+#include "sword_lightning.inc"
 
 void draw_wardrobe_vortex(ID3D11Device *device,ID3D11DeviceContext *ctx,const Nv2aSurface &surface,
                           VortexFootprint &footprint) {

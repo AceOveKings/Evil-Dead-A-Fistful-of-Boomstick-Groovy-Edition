@@ -15,6 +15,8 @@
 extern "C"
 {
 #include "kernel/nv2a_backend.h"
+#include "kernel/kernel.h"
+#include "apu/apu_xaudio2.h"
 #include "platform/host_time.h"
     void xbox_FramebufferConfigureHostSize(uint32_t, uint32_t);
     unsigned xbox_FramebufferClientExtent(void);
@@ -36,7 +38,10 @@ extern "C"
 #include "museum_gallery.h"
 #include "crystal_lake.h"
 #include "wardrobe_portal.h"
+#include "sword_lightning.h"
 #include "survival_arena.h"
+#include "survival.h"
+#include "survival_pages.h"
 void draw_survival_walls(ID3D11Device *,ID3D11DeviceContext *,const Nv2aSurface &,
                          const survival::Arena &,const stage_camera::Snapshot &,float,float);
 #include "story_progress.h"
@@ -98,15 +103,16 @@ struct WorldPass {
     unsigned frame=~0u;
     bool pending{};
 } worldPass;
-// Only an actual opaque map submission can arm the barriers. A depth
+// Only an actual opaque map submission can arm these effects. A depth
 // clear, menu model or stale camera on a reused render target cannot.
 struct ArenaPass {
     const survival::Arena *arena{};
+    bool electric=false;
     unsigned frame=~0u,color{},depth{};
     stage_camera::Snapshot camera{};
     float biasX{},biasY{};
     bool matches() const {
-        return arena && frame==frameNumber && color==worldPass.surface.color_va &&
+        return (arena || electric) && frame==frameNumber && color==worldPass.surface.color_va &&
                depth==worldPass.depth.zeta_va;
     }
 } arenaPass;
@@ -718,6 +724,14 @@ Viewport spriteViewport(const Nv2aSurface &s, const Nv2aBatch &b, UiSprite sprit
 {
     if (!fullFrame(s) || outputWidth*9 <= outputHeight*16 || b.vertices[0].z != 0.f || sprite == UiSprite::fog)
         return Viewport::full;
+    // FE_GALRY draws its frame in four independent quarters. They all
+    // belong to the same full canvas as the slide, even on an ultrawide.
+    static unsigned galleryFrame=~0u;
+    if (sprite == UiSprite::galleryFrame) {
+        galleryFrame=frameNumber;
+        return Viewport::full;
+    }
+    if (sprite == UiSprite::galleryLogo) return Viewport::left;
     float left = float(s.width), right = 0;
     for (unsigned i=0; i<b.count; ++i) {
         const auto &v = b.vertices[i];
@@ -726,6 +740,11 @@ Viewport spriteViewport(const Nv2aSurface &s, const Nv2aBatch &b, UiSprite sprit
         right = std::max(right,v.x);
     }
     if (left <= 1.f && right >= s.width-1.f) return Viewport::full;
+    // The Back caption already uses the right safe edge. Follow it with
+    // its translucent backing, leaving the glyphs and page counter alone.
+    if (galleryFrame==frameNumber && sprite==UiSprite::other &&
+        left>s.width*.5f && right-left>s.width*.2f && b.vertices[0].y>s.height*.8f)
+        return Viewport::right;
     if (sprite == UiSprite::hud) {
         if (right < s.width*.5f) return Viewport::left;
         if (left > s.width*.5f) return Viewport::right;
@@ -1007,15 +1026,44 @@ void draw(const Nv2aSurface *s, const Nv2aBatch *b)
             queuedVertices[i].diffuse = diffuse;
     rt->dirty = true;
 }
+void drawSwordLightning(const Nv2aSurface &surface,const stage_camera::Snapshot &camera,float bx,float by) {
+    const auto &v=camera.view,&p=camera.projection;
+    if (!(p[0]>1 && p[5]<-1 && p[11]==1 && p[14]>0)) return;
+    const float sx=2.f*surface.aa_sx*p[0]/surface.width;
+    const float sy=-2.f*surface.aa_sy*p[5]/surface.height;
+    const float range=((surface.format>>4)&15)==1 ? 65535.f : 16777215.f;
+    auto project=[&](const lightning::Point &point,float offset) {
+        float eye[3];
+        for (unsigned j=0;j<3;++j)
+            eye[j]=v[12+j]+point[0]*v[j]+point[1]*v[4+j]+point[2]*v[8+j];
+        // Pull the ribbon just in front of the metal. For the burst, put
+        // its depth on the near side of the victim instead of inside it.
+        float z=eye[2], depth=1.f-p[10]/range-p[14]/(range*std::max(.1f,z-offset));
+        return lightning::Clip{eye[0]*sx+bx*z,eye[1]*sy+by*z,z*depth,z};
+    };
+    const auto &fx=lightning::current();
+    if (fx.attached)
+        lightning::draw(device.Get(),ctx.Get(),sy/sx,project(fx.blade.guard,.37f),
+                        project(fx.blade.middle,.23f),project(fx.blade.tip,.16f));
+    const auto now=lightning::millis();
+    for (const auto &spark:fx.sparks) {
+        if (!spark.start || now-spark.start>=260) continue;
+        float age=float(now-spark.start)/260.f, radius=3.8f+age*2.7f;
+        lightning::draw(device.Get(),ctx.Get(),sy/sx,project(spark.center,2.7f),
+                        {sx*radius,sy*radius,0,0},{},1.f-age);
+    }
+}
 void finishWorldPass() {
     if (!worldPass.pending) return;
     worldPass.pending=false;
     const bool lake=crystal_lake_world_visible();
     const bool portal=wardrobe_vortex_visible();
-    const auto *arena=arenaPass.matches() && arenaPass.arena==survival::activeArena() &&
-                      arenaPass.camera.generation==stage_texture_epoch() && recomp_player_view_visible()
-                      ? arenaPass.arena : nullptr;
+    const bool liveView=arenaPass.matches() && arenaPass.camera.generation==stage_texture_epoch() &&
+                        recomp_player_view_visible();
+    const auto *arena=liveView && arenaPass.arena==survival::activeArena() ? arenaPass.arena : nullptr;
+    const bool electric=liveView && arenaPass.electric && lightning::equipped();
     arenaPass.arena=nullptr;
+    arenaPass.electric=false;
     VortexFootprint vortex{};
     const bool museum=museum_world_visible();
     auto *rt=target(worldPass.surface);
@@ -1063,12 +1111,13 @@ void finishWorldPass() {
         if (attachment.sampled) applyStageEffects(*rt,attachment.sampled.Get());
         finishedLightFrame=frameNumber;
     }
-    if (arena) {
+    if (arena || electric) {
         // Blend over the lit world with its original depth attachment.
         // Preserve the veil's depth for camera interpolation, before the HUD.
         bindWorld();
-        draw_survival_walls(device.Get(),ctx.Get(),worldPass.surface,*arena,
-                            arenaPass.camera,arenaPass.biasX,arenaPass.biasY);
+        if (arena) draw_survival_walls(device.Get(),ctx.Get(),worldPass.surface,*arena,
+                                       arenaPass.camera,arenaPass.biasX,arenaPass.biasY);
+        if (electric) drawSwordLightning(worldPass.surface,arenaPass.camera,arenaPass.biasX,arenaPass.biasY);
         ctx->VSSetShader(vs.Get(),nullptr,0);
         ctx->IASetInputLayout(layout.Get());
     }
@@ -1083,7 +1132,8 @@ void drawScene(const Nv2aSurface *surface, const Nv2aBatch *batch)
 {
     const bool museum=story_museum_active();
     const auto *arena=survival::activeArena();
-    if (museum || crystal_lake_world_visible() || wardrobe_vortex_visible() || arena || recomp_debug_frame_rate()>60 || recomp_debug_antialias()) {
+    const bool electric=!museum && lightning::equipped();
+    if (museum || crystal_lake_world_visible() || wardrobe_vortex_visible() || arena || electric || recomp_debug_frame_rate()>60 || recomp_debug_antialias()) {
         const auto &r=*batch->state;
         if (surface->width==640 && surface->height==480 && r.zeta_va && r.depth_test_enable && r.depth_write &&
             batch->count && batch->vertices[0].rhw!=1.f) {
@@ -1091,13 +1141,14 @@ void drawScene(const Nv2aSurface *surface, const Nv2aBatch *batch)
                 worldPass={*surface,r,frameNumber,true};
             else if (worldPass.pending && surface->color_va==worldPass.surface.color_va)
                 worldPass.depth=r;
-            if (arena && arenaPass.frame!=frameNumber && worldPass.pending &&
+            if ((arena || electric) && arenaPass.frame!=frameNumber && worldPass.pending &&
                 surface->color_va==worldPass.surface.color_va && batch->texture &&
                 stage_geometry_view(batch->position_stream,*surface,arenaPass.biasX,arenaPass.biasY) &&
                 recomp_player_view_visible()) {
                 const auto &camera=stage_world_camera(frameNumber);
                 if (camera.stage && !camera.overlay) {
                     arenaPass.arena=arena;
+                    arenaPass.electric=electric;
                     arenaPass.camera=camera;
                     arenaPass.frame=frameNumber;
                     arenaPass.color=surface->color_va;
@@ -1119,6 +1170,36 @@ void drawScene(const Nv2aSurface *surface, const Nv2aBatch *batch)
     draw(surface, batch);
     draw_town_backdrop(*surface, *batch, frameNumber, draw);
 }
+// Record low-frequency, numeric diagnostics in the existing local game log.
+// Measure frames delivered by the game, before optional interpolation.
+void sampleSurvival(uint64_t now,unsigned rate)
+{
+    static uint64_t previous, duration;
+    static unsigned frames, slow;
+    static float lastTime;
+    const float seconds=survival_active() ? survival::elapsed() : 0.f;
+    if (seconds<=0.f || seconds<lastTime) {
+        duration=frames=slow=0;
+        previous=0;
+    }
+    if (seconds>lastTime && previous && now>previous) {
+        const auto delta=now-previous;
+        duration+=delta;
+        ++frames;
+        if (delta>1500000000ull/std::max(1u,std::min(60u,rate))) ++slow;
+        if (duration>=15000000000ull) {
+            const auto counters=survival::counters();
+            xbox_log(XBOX_LOG_INFO,"PERF","SURV map=%u wave=%u sec=%u fps=%u slow=%u audio_ms=%u underruns=%u",
+                     survival_selected(),counters.wave,counters.seconds,
+                     unsigned((frames*1000000000ull+duration/2)/duration),slow,
+                     unsigned(std::max(0,xa2_queued_samples())/48),xa2_underruns());
+            duration=frames=slow=0;
+        }
+    }
+    previous=seconds>lastTime ? now : 0;
+    lastTime=seconds;
+}
+
 // The 30 fps presentation mode uses the same guest cadence as the default
 // 60 fps mode. Retail controller and dialogue routines also count updates.
 bool displayDue(uint64_t now, unsigned rate)
@@ -1385,6 +1466,7 @@ void sync()
             frame_interpolation_share(device.Get(),ctx.Get(),worldImage.texture.Get(),ink,ready,&worldCamera);
         }
         xbox_FramebufferPublishHostAt(m.pData, m.RowPitch, scanW, scanH,ready);
+        sampleSurvival(ready,rate);
         static FILE *trace = []() -> FILE * {
             const char *path = getenv("RECOMP_FRAME_TIMES");
             return path ? fopen(path, "w") : nullptr;

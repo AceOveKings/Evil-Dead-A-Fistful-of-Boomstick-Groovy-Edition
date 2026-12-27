@@ -1,7 +1,8 @@
-@@ 8 -0 +9 @@
+@@ 8 -0 +10 @@
 #include "story_progress.h"
 #include "boss_rush.h"
 #include "survival.h"
+#include "ash_sword.h"
 #include "frontend_settings.h"
 #include "achievements.h"
 #include "../../debug_menu.h"
@@ -13,11 +14,15 @@
 static void player_damage(int *contact);
 @@ 2795 -1 +1 @@
     _fa = (uint32_t)(MEM8(0x163D224) | recomp_debug_cheats()) & 0xFFu; _fb = (uint32_t)(4) & 0xFFu;
-@@ 2856 -0 +38 @@
+@@ 2856 -0 +42 @@
     if ((int16_t)eax < 0) {
         const unsigned source=MEM32(esp+0x1C), attack=MEM32(esp+0x30);
         const unsigned mask=recomp_debug_cheats(), player=MEM32(0x1619BDC);
         int hit=-(int)(int16_t)eax;
+        /* Only positive hits dealt by the player. A swing or blocked strike
+           never starts the discharge, and it never casts a second attack. */
+        if (player && source==player && esi!=player && MEM32(0x16040A4)==10)
+            recomp_sword_impact(esi,attack);
         if (survival_active()) hit=survival_strike(esi,source,attack,hit);
         /* Only real hostile hits. Leave damage immunity, friends, objects,
          * scripted phases and the normal death/score path to the game. */

@@ -1,5 +1,6 @@
 #include "survival.h"
 #include "survival_music.h"
+#include "sound_event.h"
 #include "debug_menu.h"
 #include "cheat_codes.h"
 #include "survival_pages.h"
@@ -50,16 +51,17 @@ struct Run {
     unsigned markers=0,rotation=0;
     Word marker[survival::maxMarkers]{};
     double ticks=0; // simulation ticks at 30 Hz, including fractional frames
+    double nextFootstep=0, nextBolt=0, nextBlood=0;
     survival::Book book;
     bool assisted=false, cheated=false;
 } run;
 
 // Standalone Arcade shares only the pickups and their gameplay clock.
 // No page, wave, achievement or personal-best state is needed there.
-struct Scrolls {
+struct Drops {
     bool arcade=false,owned[100]{};
     unsigned arcadeKills=0,nextDrop=4,last=0;
-    SurvivalScroll queued{};
+    SurvivalDrop queued{};
     double ticks=0,born[100]{},speedUntil=0,ammoUntil=0;
     double updateStep=0;
     int32_t strengthFrames=0;
@@ -340,12 +342,7 @@ Word buildWave(bool initial) {
     s.wait(2); // created
     s.mark();
     s.emit({0x8001,1,Word(run.size),1,0xffff,0});
-    // Native carried pickups drop at a kill site. Limit outstanding items
-    // even if the player leaves every box lying on the floor.
-    if (ram<Word>(0x1620e20)<8 && run.wave%2==0) {
-        if (run.wave%4==0) s.emit({0x8002,370,0,1,0xffff});
-        else s.emit({0x8002,101,8,1,0xffff});
-    }
+    // Supplies and spells share the scored-kill drop pool.
     s.wait(0); // defeated
     s.mark();
     for (Word i=1;i<=run.size;++i) s.emit({0x800d,i});
@@ -437,7 +434,7 @@ bool canDrop() {
 extern "C" void survival_arcade_tick(float step,int enabled) {
     if (run.phase!=Phase::off) return;
     if (!enabled) {
-        if (drops.arcade) drops=Scrolls{};
+        if (drops.arcade) drops=Drops{};
         return;
     }
     drops.arcade=true;
@@ -456,23 +453,19 @@ extern "C" void survival_scored_kill(uint32_t enemy) {
     unsigned active=0;
     for (unsigned i=0;i<100;++i) {
         const unsigned p=pickupBase+i*pickupStride;
-        if (drops.owned[i] && ram<unsigned>(p) && ++active>=(drops.arcade ? 1u : 2u)) return;
+        if (drops.owned[i] && ram<unsigned>(p) && ++active>=(drops.arcade ? 1u : 4u)) return;
     }
     if (drops.arcade) {
-        drops.queued={x,y,z,205};
+        drops.queued={x,y,z,205,1};
         drops.nextDrop=total+10;
         return;
     }
-    // Only self and area effects. No targets, quest locks or summoned
-    // actors are needed. Avoid two identical scrolls in succession.
-    static constexpr unsigned effects[]={200,201,203,204,210,205,206};
-    unsigned pick=run.book.random(unsigned(std::size(effects)));
-    if (effects[pick]==drops.last) pick=(pick+1)%std::size(effects);
-    drops.queued={x,y,z,effects[pick]};
-    drops.last=effects[pick];
-    drops.nextDrop=total+7+run.book.random(4);
+    const auto loot=run.book.rollDrop(drops.last);
+    drops.queued={x,y,z,loot.item,loot.quantity};
+    drops.last=loot.item;
+    drops.nextDrop=total+3+run.book.random(5);
 }
-extern "C" int survival_take_scroll(SurvivalScroll *out) {
+extern "C" int survival_take_drop(SurvivalDrop *out) {
     if (!out || !drops.queued.item || !canDrop()) return 0;
     if (ram<Word>(0x1620e20)>=100) return 0;
     *out=drops.queued;
@@ -481,7 +474,7 @@ extern "C" int survival_take_scroll(SurvivalScroll *out) {
 }
 // The pickup pool reuses slots. A native pickup, even one with the
 // same artwork, must immediately revert to its original cast and lifetime.
-extern "C" void survival_scroll_allocated(uint32_t slot,int custom) {
+extern "C" void survival_drop_allocated(uint32_t slot,int custom) {
     const unsigned i=(slot-pickupBase)/pickupStride;
     if (i>=std::size(drops.owned)) return;
     drops.owned[i]=custom!=0;
@@ -491,11 +484,11 @@ extern "C" int survival_is_drop(uint32_t slot) {
     const unsigned i=(slot-pickupBase)/pickupStride;
     return i<std::size(drops.owned) && drops.owned[i];
 }
-extern "C" uint16_t survival_scroll_age(uint32_t slot) {
+extern "C" uint16_t survival_drop_age(uint32_t slot) {
     const unsigned index=(slot-pickupBase)/pickupStride;
-    if (index>=std::size(drops.born)) return SURVIVAL_SCROLL_TICKS;
+    if (index>=std::size(drops.born)) return SURVIVAL_DROP_TICKS;
     const double age=std::max(0.,drops.ticks-drops.born[index]);
-    return Word(std::min(double(SURVIVAL_SCROLL_TICKS),age+1));
+    return Word(std::min(double(SURVIVAL_DROP_TICKS),age+1));
 }
 
 // Borrow two scroll sprites. Only our tagged pickups reach this handler.
@@ -600,12 +593,41 @@ extern "C" void survival_mark_cheats() {
     if (run.phase!=Phase::off && run.phase!=Phase::finished) run.cheated=true;
 }
 extern "C" int survival_active() { return run.phase!=Phase::off; }
+// A single Lightning cast can request hundreds of copies of its impact
+// sound in a crowd. Coalesce only those bursts and repeated enemy steps
+// before they take up the game's limited positional voices. Weapon, speech,
+// and looping sounds always follow the normal playback path.
+extern "C" int survival_skip_sound(uint32_t event) {
+    if (!inPlay()) return 0;
+    using game_audio::eventHash;
+    auto burst=[](double &next,double ticks) {
+        if (run.ticks<next) return 1;
+        next=run.ticks+ticks;
+        return 0;
+    };
+    switch (event) {
+    case eventHash("AI_RUN_CONC"):   case eventHash("AI_WALK_CONC"):
+    case eventHash("AI_RUN_STONE"):  case eventHash("AI_WALK_STONE"):
+    case eventHash("AI_RUN_WOOD"):   case eventHash("AI_WALK_WOOD"):
+    case eventHash("AI_RUN_DIRT"):   case eventHash("AI_WALK_DIRT"):
+    case eventHash("AI_RUN_GRASS"):  case eventHash("AI_WALK_GRASS"):
+    case eventHash("AI_RUN_CARPET"): case eventHash("AI_WALK_CARPET"):
+    case eventHash("AI_RUN_MARBLE"): case eventHash("AI_WALK_MARBLE"):
+    case eventHash("AI_RUN_MUD"):    case eventHash("AI_WALK_MUD"):
+    case eventHash("BLOODY_FEET"):
+        return burst(run.nextFootstep,1.5);
+    case eventHash("SPELL_LIGHT_M_HIT"): return burst(run.nextBolt,3);
+    case eventHash("BLOOD_SQUIRTS"):     return burst(run.nextBlood,2);
+    default: return 0;
+    }
+}
 extern "C" int survival_begin(unsigned index) {
     if (index>=survival_count()) return 0;
     discardPages();
     run=Run{};
-    drops=Scrolls{};
+    drops=Drops{};
     run.book.rng=(GetTickCount() ^ unsigned(edition*2654435761u) ^ (index<<20)) | 1u;
+    drops.nextDrop=2+run.book.random(3); // A pickup by the fourth kill, even on small maps.
     result=Result{};
     run.stage=index;
     run.rotation=GetTickCount()%1009;
@@ -684,12 +706,12 @@ extern "C" void survival_finish(int retired) {
     discardPages();
     run.phase=Phase::finished;
     survival_music_stop();
-    drops=Scrolls{};
+    drops=Drops{};
     if (!run.assisted && run.markers) result.saved=recordBest();
 }
 extern "C" void survival_leave() {
     survival_music_stop();
-    drops=Scrolls{};
+    drops=Drops{};
     if (run.phase!=Phase::queued) {
         discardPages();
         run.phase=Phase::off;

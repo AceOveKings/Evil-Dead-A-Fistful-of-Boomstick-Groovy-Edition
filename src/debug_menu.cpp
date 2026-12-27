@@ -119,6 +119,7 @@ static_assert(std::size(buttons) == CONTROLLER_BUTTONS);
 constexpr wchar_t defaultMap[] = L"0123456789ABCDEF";
 std::wstring buttonMap = defaultMap;
 bool swapSticks = false;
+int museumExhibit;
 constexpr bool originalInvertX = true, originalInvertY = true;
 std::atomic<bool> invertCameraX{originalInvertX}, invertCameraY{originalInvertY};
 std::atomic<int> menuShortcut{0};
@@ -354,7 +355,7 @@ void filterGameplayPad(XBOX_GAMEPAD *pad) {
     }
     if (visible.load() || (!playable() && !story_museum_active()) || !playerHasControl(playerActor()) ||
         (pad->wButtons & chord) == chord) return;
-    if (swapSticks) {
+    if (swapSticks && !museumExhibit) {
         std::swap(pad->sThumbLX,pad->sThumbRX);
         std::swap(pad->sThumbLY,pad->sThumbRY);
     }
@@ -766,7 +767,40 @@ struct Panel {
     void keycap(const wchar_t *name,int x,int centerY,int width,int height=16) {
         draw_keycap(dc,name,px(x),px(centerY-height/2),px(x+width),px(centerY+height/2));
     }
-    void museumFooter(bool gamepad,bool leftStick) {
+    void museumText(const MuseumExhibit &info,float &scroll,float &limit) {
+        // Measure in the actual panel font. Font metrics and line breaks
+        // differ by resolution. Keep the title, model and controls fixed.
+        constexpr int top=232, bottom=323, left=21, right=407;
+        auto height=[&](const std::wstring &text,HFONT face) {
+            if (text.empty()) return 0;
+            RECT r{px(left),0,px(right),0};
+            SelectObject(dc,face);
+            DrawTextW(dc,text.c_str(),-1,&r,DT_NOPREFIX|DT_WORDBREAK|DT_CALCRECT);
+            return int((r.bottom*432+scaleWidth-1)/scaleWidth)+1;
+        };
+        const int body=height(info.description,small), origin=height(info.origin,buttonFace);
+        const int stats=height(info.stats,buttonFace);
+        const int detailY=body+(origin || stats ? 4 : 0);
+        const int statsY=detailY+origin+(origin && stats ? 2 : 0);
+        const int content=statsY+stats;
+        limit=float(std::max(0,content-(bottom-top)));
+        scroll=std::min(scroll,limit);
+        const int saved=SaveDC(dc);
+        IntersectClipRect(dc,px(left),px(top),px(right+1),px(bottom));
+        const int y=top-int(std::lround(scroll));
+        label(info.description.c_str(),left,y,right,body,small,RGB(235,226,203),DT_WORDBREAK);
+        if (origin) label(info.origin.c_str(),left,y+detailY,right,origin,buttonFace,RGB(222,203,154),DT_WORDBREAK);
+        if (stats) label(info.stats.c_str(),left,y+statsY,right,stats,buttonFace,RGB(205,184,135),DT_WORDBREAK);
+        RestoreDC(dc,saved);
+        if (limit>0) {
+            constexpr int track=bottom-top;
+            const int thumb=std::max(10,track*track/content);
+            const int start=top+int(std::lround((track-thumb)*scroll/limit));
+            rect(412,top,414,bottom,RGB(75,75,55));
+            rect(411,start,415,start+thumb,RGB(205,184,135));
+        }
+    }
+    void museumFooter(bool gamepad,bool scrollable) {
         constexpr int y=342, gap=5;
         constexpr COLORREF cream=RGB(236,225,197);
         SelectObject(dc,small);
@@ -779,12 +813,17 @@ struct Panel {
         constexpr int key=15, step=17, arrows=3*step+key;
         const int rotateGlyph=gamepad ? 23 : 16+gap+drag+16+arrows;
         const int backGlyph=gamepad ? 18 : 25;
-        int x=(432-(rotateGlyph+gap+rotate+22+backGlyph+gap+back))/2;
-        if (gamepad) {
+        const int scroll=widthOf(L"Scroll"), spacing=scrollable ? 13 : 22;
+        const int scrollGroup=scrollable ? (gamepad ? 23 : 70)+gap+scroll+spacing : 0;
+        int x=(432-(rotateGlyph+gap+rotate+spacing+scrollGroup+backGlyph+gap+back))/2;
+        auto stick=[&](bool left) {
             if (art(DebugArt::stick,x,y-11,23,22))
-                label(leftStick ? L"L" : L"R",x+2,y-10,x+21,13,buttonFace,RGB(251,245,217),DT_CENTER);
-            else keycap(leftStick ? L"LS" : L"RS",x,y,23);
+                label(left ? L"L" : L"R",x+2,y-10,x+21,13,buttonFace,RGB(251,245,217),DT_CENTER);
+            else keycap(left ? L"LS" : L"RS",x,y,23);
             x+=23;
+        };
+        if (gamepad) {
+            stick(false);
         } else {
             const int saved=SaveDC(dc);
             SelectObject(dc,GetStockObject(DC_PEN)); SelectObject(dc,GetStockObject(DC_BRUSH));
@@ -806,7 +845,16 @@ struct Panel {
         }
         x+=gap;
         label(L"Rotate",x,y-11,x+rotate,22,small,cream);
-        x+=rotate+22;
+        x+=rotate+spacing;
+        if (scrollable) {
+            if (gamepad) stick(true);
+            else {
+                keycap(L"PgUp",x,y,34); keycap(L"PgDn",x+36,y,34); x+=70;
+            }
+            x+=gap;
+            label(L"Scroll",x,y-11,x+scroll,22,small,cream);
+            x+=scroll+spacing;
+        }
         if (gamepad) {
             if (!art(DebugArt::cancel,x,y-9,18,18)) keycap(L"B",x,y,18);
         } else keycap(L"Esc",x,y,25);
@@ -1588,7 +1636,6 @@ void paintStoryNotice(uint32_t *pixels,unsigned width,unsigned height,const Stor
     for (int y=0;y<hint.h;++y)
         memcpy(pixels+size_t(margin+y)*width+width-widthPx-margin,hint.bits+y*widthPx,widthPx*sizeof(*pixels));
 }
-int museumExhibit;
 void closeMuseumExhibit() {
     if (!museumExhibit) return;
     const auto *entry=museum_exhibit(museumExhibit);
@@ -1598,13 +1645,17 @@ void closeMuseumExhibit() {
 }
 struct InspectionOrbit {
     float yaw{},pitch{.09f},yawRate{},pitchRate{};
+    float scroll{},scrollMax{};
+    bool needsLayout{true};
     uint64_t last{};
     POINT mouse{};
     bool dragging{};
-    void update(float x,float y) {
+    void update(float x,float y,float read) {
         const uint64_t now=xbox_HostNowNs();
         const float dt=last ? std::min(.07f,float(now-last)*1.e-9f) : 0.f;
         last=now;
+        const float amount=std::max(0.f,(std::abs(read)-.22f)/.78f);
+        scroll=std::max(0.f,std::min(scrollMax,scroll+std::copysign(amount,read)*65.f*dt));
         float len=std::hypot(x,y);
         float speed=std::pow(std::max(0.f,std::min(1.f,(len-.16f)/.84f)),1.6f);
         float wantedX=len>0 ? 1.65f*x/len*speed : 0;
@@ -1742,8 +1793,12 @@ struct MuseumMotion {
     }
     void tick(float dt) {
         constexpr float walkSpeed=51.f;
-        const float yawTarget=axes[2]*(invertCameraX.load()==originalInvertX ? 2.32f : -2.32f);
-        const float pitchTarget=axes[3]*(invertCameraY.load()==originalInvertY ? 1.82f : -1.82f);
+        // Match the campaign camera settings. Raising the orbit camera looks
+        // down, whereas positive first-person pitch raises the look target.
+        float lookX=axes[2],lookY=axes[3];
+        recomp_camera_look(&lookX,&lookY);
+        const float yawTarget=2.32f*lookX;
+        const float pitchTarget=-1.82f*lookY;
         // A released look stick leaves the player's aim exactly where it was.
         if (!yawTarget) yawRate=0;
         if (!pitchTarget) pitchRate=0;
@@ -1842,29 +1897,34 @@ void paintMuseum(uint32_t *pixels,unsigned width,unsigned height) {
     if (reference<90 || !exhibit.resize(reference,designHeight,reference)) return;
     static int lastId{},lastWidth{};
     static float lastYaw{},lastPitch{};
-    static bool lastController{},lastSwap{},lastPS{};
-    if (lastId!=museumExhibit || lastWidth!=reference || lastYaw!=museumOrbit.yaw || lastPitch!=museumOrbit.pitch ||
-        lastController!=controllerHints || lastPS!=playStation() || (controllerHints && lastSwap!=swapSticks)) {
+    static bool lastController{},lastPS{};
+    static int lastScroll{};
+    static uint64_t lastArc{};
+    const auto arc=info->title==L"Electric Sword" ? lightning::millis()/66 : 0;
+    const bool modelChanged=lastId!=museumExhibit || lastWidth!=reference || arc!=lastArc ||
+        lastYaw!=museumOrbit.yaw || lastPitch!=museumOrbit.pitch;
+    lastArc=arc;
+    if (modelChanged || museumOrbit.needsLayout || lastScroll!=std::lround(museumOrbit.scroll) ||
+        lastController!=controllerHints || lastPS!=playStation()) {
         lastPS=playStation();
-        exhibit.rect(0,0,432,designHeight,RGB(17,24,21));
-        exhibit.rect(8,8,424,9,RGB(156,135,86));
-        exhibit.label(info->title.c_str(),12,13,420,32,exhibit.title,RGB(239,224,184),DT_CENTER);
-        exhibit.rect(16,50,416,226,RGB(31,39,34));
-        exhibit.label(info->description.c_str(),21,233,411,info->origin.empty() ? 60 : 54,exhibit.small,RGB(235,226,203),DT_WORDBREAK);
-        if (info->origin.empty()) {
-            exhibit.label(info->stats.c_str(),21,297,411,30,exhibit.buttonFace,RGB(205,184,135),DT_WORDBREAK);
-        } else {
-            exhibit.label(info->origin.c_str(),21,288,411,18,exhibit.buttonFace,RGB(222,203,154),DT_SINGLELINE);
-            exhibit.label(info->stats.c_str(),21,307,411,18,exhibit.buttonFace,RGB(192,180,153),DT_SINGLELINE);
+        exhibit.rect(0,modelChanged ? 0 : 227,432,designHeight,RGB(17,24,21));
+        if (modelChanged) {
+            exhibit.rect(8,8,424,9,RGB(156,135,86));
+            exhibit.label(info->title.c_str(),12,13,420,32,exhibit.title,RGB(239,224,184),DT_CENTER);
+            exhibit.rect(16,50,416,226,RGB(31,39,34));
         }
+        exhibit.museumText(*info,museumOrbit.scroll,museumOrbit.scrollMax);
+        museumOrbit.needsLayout=false;
         exhibit.rect(17,327,415,328,RGB(106,96,73));
-        exhibit.museumFooter(controllerHints,swapSticks);
+        exhibit.museumFooter(controllerHints,museumOrbit.scrollMax>0);
         GdiFlush();
-        const PreviewBackdrop room{pixels,int(width),int(width),int(height)};
-        draw_museum_inspection(museumExhibit,exhibit.bits+size_t(exhibit.px(51))*exhibit.w+exhibit.px(17),
-                               exhibit.w,exhibit.px(398),exhibit.px(174),museumOrbit.yaw,museumOrbit.pitch,&room);
+        if (modelChanged) {
+            const PreviewBackdrop room{pixels,int(width),int(width),int(height)};
+            draw_museum_inspection(museumExhibit,exhibit.bits+size_t(exhibit.px(51))*exhibit.w+exhibit.px(17),
+                                   exhibit.w,exhibit.px(398),exhibit.px(174),museumOrbit.yaw,museumOrbit.pitch,&room);
+        }
         lastId=museumExhibit;lastWidth=reference;lastYaw=museumOrbit.yaw;lastPitch=museumOrbit.pitch;
-        lastController=controllerHints;lastSwap=swapSticks;
+        lastController=controllerHints;lastScroll=int(std::lround(museumOrbit.scroll));
     }
     const unsigned top=(height-exhibit.h)/2;
     for (int y=0;y<exhibit.h;++y)
@@ -2552,7 +2612,7 @@ extern "C" int recomp_interpolate_view(void) {
     return playable() && playerHasControl(playerActor());
 }
 
-// Only the manual orbit consumes these values. The same stick also selects
+// Only the manual cameras consume these values. The same stick also selects
 // melee directions, which must keep their physical orientation.
 extern "C" void recomp_camera_look(float *x, float *y) {
     if (cinematicCameraActive()) return;
@@ -2719,10 +2779,21 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
     static unsigned previous;
     static bool draining;
     static WORD nativeStickButton;
+    static bool wasPaused;
     std::lock_guard<std::mutex> lock(guard);
     updatePromptStyle();
+    // Resume stops drawing the frontend without building a new screen. The
+    // last screen ID can still be Pause, so release its stick-to-D-pad routing
+    // on the first unpaused poll, before handling shortcuts or museum input.
+    const bool paused=*guest<unsigned>(0x163d21c)!=0;
+    if (wasPaused && !paused) {
+        nativeMenuInput=0;
+        nativeStickButton=0;
+        if (!visible.load()) waitForStickCenter=false;
+    }
+    wasPaused=paused;
     // The native Vibration screen (22) plays a short preview when switched on.
-    const bool silencePause=*guest<unsigned>(0x163d21c) && *guest<unsigned>(0x1634b44)!=0x16;
+    const bool silencePause=paused && *guest<unsigned>(0x1634b44)!=0x16;
     ed_rumble_block(ED_RUMBLE_MENU, silencePause || visible.load() || survival_reading() ||
                     wardrobeHoldsWorld.load() || nativeNotebookOpen());
     const unsigned desktopActivity=xbox_FramebufferDesktopActivity();
@@ -2866,7 +2937,7 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
             enter=false;
         }
         if (museumSkipHeld & STORY_INPUT_CONSUME_ACCEPT) pad.bAnalogButtons[XBOX_BUTTON_A]=0;
-        if (switchLighting && !museumExhibit && !*guest<unsigned>(0x163d21c)) toggleLighting();
+        if (switchLighting && !museumExhibit && !paused) toggleLighting();
         const bool inspect=xbox_FramebufferKeyDown(VK_F6) || pad.bAnalogButtons[XBOX_BUTTON_A]>30;
         const bool close=xbox_FramebufferKeyDown(VK_ESCAPE) || pad.bAnalogButtons[XBOX_BUTTON_B]>30;
         if (crownReveal.active() || crownReveal.armed) {
@@ -2893,12 +2964,14 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
         previousClose=close;
         if (wasOpen || museumExhibit) {
             float x=pad.sThumbRX/32768.f,y=pad.sThumbRY/32768.f;
-            if (std::hypot(x,y)<.16f) {x=pad.sThumbLX/32768.f;y=pad.sThumbLY/32768.f;}
+            float read=-pad.sThumbLY/32768.f;
+            if (xbox_FramebufferKeyDown(VK_PRIOR)) read=-1;
+            if (xbox_FramebufferKeyDown(VK_NEXT)) read=1;
             if (xbox_FramebufferKeyDown(VK_LEFT)) x=-1;
             if (xbox_FramebufferKeyDown(VK_RIGHT)) x=1;
             if (xbox_FramebufferKeyDown(VK_UP)) y=1;
             if (xbox_FramebufferKeyDown(VK_DOWN)) y=-1;
-            museumOrbit.update(x,y);
+            museumOrbit.update(x,y,read);
             museumMotion={};
             memset(&pad,0,sizeof pad);
             return;
@@ -2915,7 +2988,7 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
     // to the guest. In particular, never pass triggers, spells or inventory.
     // The native pause menu and frontend still need their full controls.
     if (story_museum_active() && *guest<unsigned>(0x16d5d0)==1 &&
-        !*guest<unsigned>(0x163d21c) && !visible.load() && !draining) {
+        !paused && !visible.load() && !draining) {
         XBOX_GAMEPAD visitor{};
         if (museumReady()) {
             visitor.wButtons=pad.wButtons & XBOX_GAMEPAD_START;

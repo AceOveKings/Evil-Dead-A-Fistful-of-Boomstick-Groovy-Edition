@@ -356,6 +356,48 @@ bool draw_costume_preview(uint32_t *panel, int stride, int x, int y, int w, int 
     return true;
 }
 
+// The inspection pane is rendered in software. Sample the same quadratic
+// blade as the world shader, in the pane's own orbit and depth coordinates.
+static void inspectLightning(const Projected &a,const Projected &m,const Projected &b,float scale,
+                             uint32_t *pixels,int stride,int w,int h,const float *depth) {
+    const auto tick=lightning::millis()/66;
+    uint32_t seed=uint32_t(tick);
+    const float width=std::max(.75f,scale*.033f);
+    for (int fork=0;fork<2;++fork) {
+        Projected last=a;
+        for (int i=1;i<=28;++i) {
+            const float t=i/28.f;
+            auto arc=[&](float x,float y,float z) {
+                return x*(1-t)*(1-2*t)+4*t*(1-t)*y+z*t*(2*t-1);
+            };
+            Projected p{arc(a.x,m.x,b.x),arc(a.y,m.y,b.y),arc(a.z,m.z,b.z)};
+            seed=1664525u*seed+1013904223u;
+            float jitter=float(seed>>16)/65535.f-.5f;
+            p.y+=scale*std::min(1.f,12*t*(1-t))*(.31f*jitter+(fork ? .15f : -.09f));
+            const float dx=p.x-last.x,dy=p.y-last.y;
+            const float inv=1/std::max(.001f,dx*dx+dy*dy);
+            const int x0=std::max(0,int(std::min(p.x,last.x)-4*width));
+            const int y0=std::max(0,int(std::min(p.y,last.y)-4*width));
+            const int x1=std::min(w,int(std::max(p.x,last.x)+4*width+1));
+            const int y1=std::min(h,int(std::max(p.y,last.y)+4*width+1));
+            for (int y=y0;y<y1;++y) for (int x=x0;x<x1;++x) {
+                float u=x+.5f-last.x,v=y+.5f-last.y;
+                const float s=std::max(0.f,std::min(1.f,(u*dx+v*dy)*inv));
+                if (last.z+s*(p.z-last.z)+.16f<depth[y*w+x]) continue;
+                u-=s*dx;v-=s*dy;
+                const float d=(u*u+v*v)/(width*width);
+                const float core=std::exp(-d)*(fork ? .68f : 1.f),glow=std::exp(-.19f*d);
+                auto &dst=pixels[y*stride+x];
+                auto add=[&](unsigned shift,float value) {
+                    return std::min(255u,((dst>>shift)&255)+unsigned(value))<<shift;
+                };
+                dst=add(16,176*core+10*glow)|add(8,215*core+48*glow)|add(0,255*core+110*glow);
+            }
+            last=p;
+        }
+    }
+}
+
 void raster_museum_object(const MuseumMesh &mesh,const MuseumExhibit &station,const std::vector<uint8_t> &packed,
                           unsigned side,unsigned levels,uint32_t *pixels,int stride,int w,int h,float yaw,float pitch,
                           const PreviewBackdrop *backdrop) {
@@ -392,13 +434,18 @@ void raster_museum_object(const MuseumMesh &mesh,const MuseumExhibit &station,co
         }
         scale=std::min(.45f*w/std::max(.05f,mesh.radius),.45f*h/vertical);
     }
-    for (size_t i=0;i<projected.size();++i) {
-        const auto &v=mesh.vertices[i];
-        const float dx=v.x-cx,dy=v.y-cy,dz=v.z-cz;
+    auto project=[&](float x,float y,float z) {
+        const float dx=x-cx,dy=y-cy,dz=z-cz;
         float u=dz*station.nx-dx*station.nz, f=dx*station.nx+dz*station.nz;
         float right=u*cs+f*sn,front=f*cs-u*sn;
-        projected[i]={w*.5f+right*scale,h*.5f-(dy*cp-front*sp)*scale,front*cp+dy*sp,
-                      .20f+.90f*float(v.color&255)/255.f,v.u,v.v};
+        return Projected{w*.5f+right*scale,h*.5f-(dy*cp-front*sp)*scale,front*cp+dy*sp};
+    };
+    for (size_t i=0;i<projected.size();++i) {
+        const auto &v=mesh.vertices[i];
+        auto &p=projected[i];
+        p=project(v.x,v.y,v.z);
+        p.light=.20f+.90f*float(v.color&255)/255.f;
+        p.u=v.u;p.v=v.v;
     }
     const bool reflections=recomp_debug_reflections()!=0;
     for (size_t i=0;i<mesh.indices.size();i+=3) {
@@ -419,5 +466,10 @@ void raster_museum_object(const MuseumMesh &mesh,const MuseumExhibit &station,co
                 a.reflection=b.reflection=c.reflection=reflectedBackdrop(*backdrop,2*nz*nx*inv*inv,2*nz*ny*inv*inv);
         }
         triangle(pixels,stride,w,h,depth.data(),atlas,a,b,c,finish,false,finish==5 && backdrop);
+    }
+    if (station.title==L"Electric Sword") {
+        auto at=[&](const lightning::Point &v) { return project(v[0],v[1],v[2]); };
+        const auto blade=museum_sword_blade(station);
+        inspectLightning(at(blade.guard),at(blade.middle),at(blade.tip),scale,pixels,stride,w,h,depth.data());
     }
 }

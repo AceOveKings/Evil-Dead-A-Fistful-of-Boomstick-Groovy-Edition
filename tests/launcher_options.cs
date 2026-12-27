@@ -1,6 +1,7 @@
 // Compile with the launcher's PNG resources and /main:LauncherTests. No game files needed.
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Drawing;
 using System.Windows.Forms;
 using EvilDead;
@@ -152,6 +153,38 @@ class LauncherTests {
         Check(new Settings(true).Pages[0][0].Text=="Ultra","reload preset");
         File.Delete(path);
     }
+    static void Reports(string dir){
+        string home=Path.Combine(dir,"Boomstick"),reports=Path.Combine(dir,"Reports"),url;
+        Directory.CreateDirectory(home);
+        string log=Path.Combine(home,"xbox_kernel.log");
+        File.WriteAllText(log,"WARN [PATH] private=Z:\\Profiles\\Test Owner\\UDATA\n"+
+            "ERROR [FILE] asset unavailable\nAccount=user@example.org\nBearer token 123456\n"+
+            "[PERF] SURV map=4 wave=10 sec=192 fps=59 slow=4 audio_ms=61 underruns=0\n");
+        File.WriteAllText(Path.Combine(dir,"Setup.log"),"Setup finished\nSource=\\\\server\\my folder\\disc.iso\n");
+        File.WriteAllText(Path.Combine(home,"private.ini"),"private save");
+        string zip=Support.CreateReport(home,dir,reports,true,out url);
+        string body=Uri.UnescapeDataString(url);
+        Check(body.StartsWith("https://github.com/AceOveKings/Evil-Dead-A-Fistful-of-Boomstick-Groovy-Edition/issues/new?") &&
+              body.Contains(Support.Version) && body.Contains("RecompLauncher") && body.Contains("fps=59") &&
+              body.Contains("1 error, 1 warning") && !body.Contains("asset unavailable") && url.Length<1950,"issue template");
+        using(var f=File.OpenRead(zip))
+        using(var z=new ZipArchive(f,ZipArchiveMode.Read)){
+            Check(z.Entries.Count==3 && z.GetEntry("Report.txt")!=null,"only expected logs");
+            foreach(string name in new[]{"xbox_kernel.log","Setup.log"}){
+                using(var r=new StreamReader(z.GetEntry(name).Open())){
+                    string s=r.ReadToEnd();
+                    Check(s.Contains("[local path]") && !s.Contains("Test Owner") && !s.Contains("example.org") &&
+                          !s.Contains("123456") && !s.Contains("server"),"redact private paths and credentials");
+                    if(name=="xbox_kernel.log")Check(s.Contains("asset unavailable"),"retain error");
+                }
+            }
+        }
+        string empty=Support.CreateReport(reports,reports,reports,false,out url);
+        Check(empty!=zip && File.Exists(zip) && Uri.UnescapeDataString(url).Contains("Setup.log unavailable"),"missing logs");
+        File.Delete(zip);File.Delete(empty);Directory.Delete(reports);
+        File.Delete(log);File.Delete(Path.Combine(home,"private.ini"));Directory.Delete(home);
+        File.Delete(Path.Combine(dir,"Setup.log"));
+    }
     [STAThread]
     static void Main(){
         string dir=Path.Combine(Path.GetTempPath(),"Evil Dead "+"QA "+Guid.NewGuid().ToString("N"));
@@ -159,6 +192,7 @@ class LauncherTests {
         Environment.SetEnvironmentVariable("RECOMP_SAVE_DIR",dir);
         string path=Path.Combine(dir,"EvilDead-Groovy.ini");
         try{
+            Reports(dir);
             GraphicsPresets(path);
             ControllerGlyphs(dir);
             WindowControls();
@@ -202,6 +236,8 @@ class LauncherTests {
                 app.ready=true;app.PadInput(0);
                 Tap(app,RB,A);Check(app.regen && !app.busy,"Coming Soon stays inactive");
                 Tap(app,LB,Y);Check(app.help && !app.regen,"setup help");
+                Check(app.Box(Launcher.Hit.Update).Bottom<app.Box(Launcher.Hit.Report).Top &&
+                      app.Box(Launcher.Hit.Report).Bottom<app.Box(Launcher.Hit.Dismiss).Top,"support buttons");
                 Tap(app,B);Check(!app.help,"help back");
                 Tap(app,Start,Down,Down,Right,B);
                 Check(new Settings(true).Pages[0][2].Value==1440,"cancel via B");

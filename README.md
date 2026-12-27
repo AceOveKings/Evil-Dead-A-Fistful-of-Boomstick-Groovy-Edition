@@ -23,6 +23,12 @@ The Evil Dead Launcher is also being developed with support for Evil Dead: Regen
 
 Grab the Windows x64 ZIP from [Releases](https://github.com/AceOveKings/Evil-Dead-A-Fistful-of-Boomstick-Groovy-Edition/releases/latest), extract the whole folder and open **Evil Dead Launcher.exe**. Pick your Xbox ISO, XISO or extracted folder containing `Default.xbe`. Once the import finishes, hit **Play Game**.
 
+## Updates and bug reports
+
+Starting with RC5, press **F1** or click **?** in the launcher to open **Help & updates**. Choose **Check for updates**, then **Install & restart** when a new build is available. If you installed the game through RecompLauncher, update it from your library.
+
+If the game crashes, choose **Report a bug** before launching it again. Each session replaces the game log. The launcher opens a GitHub issue form and selects a ZIP with your logs in Explorer. Give the ZIP a quick look, drag it into the issue and tell me what you were doing when things went wrong. Everything you post there is public.
+
 Working from source? The [build instructions](BUILDING.md#developer-installation) cover the tools you'll need. This branch also includes [RecompLauncher support](BUILDING.md#recomplauncher) for builds that ship with `recomplauncher.json`. The original RC3 download uses the standalone launcher.
 
 [Third-party credits](THIRD_PARTY.md)

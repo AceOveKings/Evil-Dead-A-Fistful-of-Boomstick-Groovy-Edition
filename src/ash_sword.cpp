@@ -1,4 +1,5 @@
 #include "ash_sword.h"
+#include "sword_lightning.h"
 #include "game_audio_options.h"
 #include "apu/apu.h"
 #include "debug_menu.h"
@@ -23,6 +24,8 @@ struct Attachment {
   std::array<float, 3> position;
 };
 std::vector<Attachment> wrists, saws, leftHands, shotguns;
+std::vector<uint32_t> swordMatrices;
+lightning::Effects electricity;
 std::vector<uint32_t> blades, replaced, goldGuns;
 uint32_t wardrobeShadow = 0;
 const bool trace = std::getenv("RECOMP_TRACE_SWORD") != nullptr;
@@ -47,6 +50,17 @@ bool near(const std::array<float, 3> &a, const std::array<float, 3> &b) {
 }
 } // namespace
 
+bool lightning::equipped() { return word(0x16040a4)==10; }
+const lightning::Effects &lightning::current() { return electricity; }
+
+extern "C" void recomp_sword_impact(uint32_t target,uint32_t attack) {
+  if (!target || !lightning::swordHit(word(0x16040a4),attack) || story_museum_active()) return;
+  // Keep only the contact position. A lethal hit can free the actor this frame.
+  const float *p=guest<float>(target+0x98);
+  auto &spark=electricity.sparks[electricity.next++ % electricity.sparks.size()];
+  spark={{p[0],p[1]+6.4f,p[2]},lightning::millis()};
+}
+
 extern "C" void recomp_collect_sword_hands(uint32_t scene) {
   wrists.clear();
   leftHands.clear();
@@ -56,10 +70,15 @@ extern "C" void recomp_collect_sword_hands(uint32_t scene) {
   blades.clear();
   replaced.clear();
   const auto outfit = recomp_debug_ash_costume();
-  if (!scene || (outfit != ASH_MEDIEVAL && outfit != ASH_DOOM && outfit != ASH_ROYAL && !comic_prosthetic(outfit))) {
+  const bool electric=scene && lightning::equipped() && !story_museum_active();
+  const bool custom=outfit==ASH_MEDIEVAL || outfit==ASH_DOOM || outfit==ASH_ROYAL || comic_prosthetic(outfit);
+  electricity.attached=false;
+  if (!electric) electricity={};
+  if (!scene || (!electric && !custom)) {
     wardrobeShadow = 0;
     return;
   }
+  swordMatrices.clear();
   for (unsigned pass = 0; pass < 3; ++pass) {
     uint32_t base = word(0x13cb468 + 4 * pass);
     uint32_t first = word(scene + 0xac + 4 * pass),
@@ -76,11 +95,13 @@ extern "C" void recomp_collect_sword_hands(uint32_t scene) {
       auto addSockets=[&] {
         const auto *world=guest<float>(matrix), *pose=guest<float>(word(row+12));
         wrists.push_back({row,wrist_position(world,pose)});
-        if (outfit==ASH_ROYAL) leftHands.push_back({row,wrist_position(world,pose,true)});
+        if (electric || outfit==ASH_ROYAL) leftHands.push_back({row,wrist_position(world,pose,true)});
       };
       // Both the original boomstick (sgun) and its upgrade (sgrd)
       // keep the same grip. Exclude the holster and all other left-hand props.
-      if ((name==0x6e756773 || name==0x64726773) && outfit==ASH_ROYAL) {
+      if (electric && name==0x64727773) { // swrd
+        swordMatrices.push_back(matrix);
+      } else if ((name==0x6e756773 || name==0x64726773) && outfit==ASH_ROYAL) {
         const float *w=guest<float>(matrix);
         shotguns.push_back({row,{w[12],w[13],w[14]}});
       } else if (name == 0x77736863 || name == 0x64647363 || name == 0x776e7363) {
@@ -101,6 +122,17 @@ extern "C" void recomp_collect_sword_hands(uint32_t scene) {
       }
     }
   }
+  for (auto address:swordMatrices) {
+    const auto *sword=guest<float>(address);
+    const lightning::Point grip{sword[12],sword[13],sword[14]};
+    if (std::none_of(leftHands.begin(),leftHands.end(),[&](const Attachment &hand) {
+        return near(hand.position,grip);
+    })) continue;
+    electricity.blade=lightning::transform(sword);
+    electricity.attached=true;
+    break;
+  }
+  if (!custom) return;
   if (trace && !leftHands.empty()) {
     static unsigned samples=0;
     if (samples++%60==0) {

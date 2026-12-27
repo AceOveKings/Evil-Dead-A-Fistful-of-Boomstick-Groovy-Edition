@@ -124,6 +124,9 @@ struct Gallery {
                 if (!read(&text[0],n)) return false;
                 field->assign(text.begin(),text.end());
             }
+            // Existing installations can keep a gallery baked before the arc.
+            if (s.title==L"Electric Sword" && s.description.find(L"At rest, the electric sword")==0)
+                s.description=L"A thin bolt of lightning runs from the guard to the tip. When Ash lands a blow, sparks jump from the blade to the unlucky Deadite.";
         }
         meshes.resize(header[3]);
         for (auto &mesh:meshes) {
@@ -338,10 +341,14 @@ struct Camera {
         return eye[0]>700 && eye[0]<1680 && eye[1]>35 && eye[1]<105 && eye[2]>700 && eye[2]<1470;
     }
 
-    unsigned outside(float x,float y,float z) const {
+    Float4 clip(float x,float y,float z) const {
         Float4 p=matrix[3];
         for (int j=0;j<4;++j)
             p[j]+=(x-galleryOrigin[0])*matrix[0][j]+(y-galleryOrigin[1])*matrix[1][j]+(z-galleryOrigin[2])*matrix[2][j];
+        return p;
+    }
+    unsigned outside(float x,float y,float z) const {
+        const auto p=clip(x,y,z);
         return unsigned(p[3]<=0) | ((p[0]<-p[3])<<1) | ((p[0]>p[3])<<2) |
                ((p[1]<-p[3])<<3) | ((p[1]>p[3])<<4);
     }
@@ -1124,6 +1131,25 @@ void draw_museum_gallery(ID3D11Device *device,ID3D11DeviceContext *ctx,const Nv2
         for (size_t wing=0;wing<showGlass.size();++wing) if (showGlass[wing]) {
             if (relight) lights.bind(ctx,wing,gpu.uniforms.Get(),true);
             submit(wingViews[wing],gpu.ranges[wing].glass);
+        }
+        if (showGlass[0] && insideRoom(g->rooms[0],camera.eye[0],camera.eye[2])) {
+            for (size_t i=0;i<g->stations.size();++i) {
+                const auto &s=g->stations[i];
+                if (s.title!=L"Electric Sword" || !visibleBounds(camera,g->meshes[i])) continue;
+                const auto blade=museum_sword_blade(s);
+                auto project=[&](const lightning::Point &v) {
+                    auto p=camera.clip(v[0],v[1],v[2]);
+                    // Lift the filaments just off the steel, behind the glass.
+                    p[2]-=(p[3]-p[2])*.25f/std::max(1.f,p[3]-.25f);
+                    return p;
+                };
+                D3D11_VIEWPORT vp{};
+                UINT count=1;
+                ctx->RSGetViewports(&count,&vp);
+                if (vp.Height>0) lightning::draw(device,ctx,vp.Width/vp.Height,
+                    project(blade.guard),project(blade.middle),project(blade.tip));
+                break;
+            }
         }
         ctx->OMSetDepthStencilState(previousDepth.Get(),stencilRef);
         ctx->OMSetBlendState(previousBlend.Get(),blendFactor,sampleMask);

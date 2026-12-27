@@ -95,3 +95,5 @@ Omit `--exe` for source only. Windows packaging compiles the launcher using the 
 Run the disc tests with `py -3.13 tests\launcher_disc.py`. Test the extracted Windows ZIP with a clean profile, an ISO import and file verification. Repeat with a second extraction and the original game folder.
 
 Run `py -3.13 tests\launcher_recomp.py` for RecompLauncher checks. Set `BOOMSTICK_TEST_KIT` to the extracted folder containing the Windows launcher to include the startup and wrong-disc tests. Run those tests with the game closed.
+
+Run `py -3.13 tests\launcher_updates.py` for the offline updater tests. The launcher build also checks log redaction and the issue template. Set AssemblyVersion in launcher/Launcher.cs to match the GitHub tag. Revision 5 means `v1.0.0-rc5` for version 1.0.0.5. Use revision 0 for a stable release. Keep the Windows ZIP name unchanged. The standalone updater verifies the size and SHA-256 digest from the GitHub release before it opens the ZIP.

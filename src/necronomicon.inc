@@ -191,7 +191,8 @@ struct Volume : Panel {
                 glyph(L'>',77,y-5,26,15,red);
                 glyph(L'<',314,y-5,26,15,red);
             }
-            heading(entry.title,196,y,active ? 196 : 216,active ? .65f:.56f,active ? red:brown);
+            heading(choice.power==Power::shop ? itemName(choice) : entry.title,
+                    196,y,active ? 196 : 216,active ? .65f:.56f,active ? red:brown);
             if (i==v.claimed) {
                 heading(L"Taken",196,y+24,134,.50f,red);
                 continue;
@@ -206,7 +207,10 @@ struct Volume : Panel {
                           : "No rerolls left",196,343,253,.61f);
         auto *name=itemName(c);
         heading(*name ? name : p.grade==Grade::cursed ? L"Curse" : p.limit ? L"For this run" : L"Supplies",495,246,246,.56f,red);
-        effect(p.text);
+        if (c.power==Power::shop && c.item==22) effect("Load flares, dynamite or Molotovs. Get six of each.");
+        else if (c.power==Power::shop && c.item==19) effect("Get six Molotovs. Throw them or use the grenade launcher.");
+        else if (c.power==Power::shop && c.item==26) effect("Get six sticks of dynamite. Throw them or use the grenade launcher.");
+        else effect(p.text);
         glyph(L'*',495,353,37,29,red);
         controls(v.rerolls!=0);
         GdiFlush();

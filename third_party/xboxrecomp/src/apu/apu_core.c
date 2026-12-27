@@ -527,12 +527,12 @@ static void pacing_marks(MCPXAPUState *d, int q, int64_t now_us, int *low, int *
     *high = d->monitor.queued_bytes_high / SAMPLE_BYTES;
     if (InterlockedCompareExchange(&g_low_latency, 0, 0)) {
         const int period = xa2_get_buffer_size();
-        /* Keep roughly 53 ms on the device even when a transfer is
-         * partially staged. A dip below half that gets another 27 ms
-         * for the next few seconds, bounded by the normal watermarks. */
-        int target = period + 10 * MIXER_FRAME_SAMPLES;
-        if (q < period + 5 * MIXER_FRAME_SAMPLES)
-            d->pace_reserve_until_us = now_us + 8000000;
+        /* Survival mixes a whole device buffer plus 32 ms of effects
+         * ahead. A slow device can borrow another 27 ms. Shed the extra
+         * lead after four healthy seconds so it doesn't persist in combat. */
+        int target = period + 6 * MIXER_FRAME_SAMPLES;
+        if (q < period + 3 * MIXER_FRAME_SAMPLES)
+            d->pace_reserve_until_us = now_us + 4000000;
         if (now_us < d->pace_reserve_until_us)
             target += 5 * MIXER_FRAME_SAMPLES;
         if (*low > target) *low = target;

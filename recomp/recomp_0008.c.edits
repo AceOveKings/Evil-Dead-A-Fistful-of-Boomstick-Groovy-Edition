@@ -1,7 +1,8 @@
-@@ 9 -0 +7 @@
+@@ 9 -0 +8 @@
 #include "ash_sword.h"
 #include "ash_forelock.h"
 #include "ash_voice.h"
+#include "survival.h"
 #include "jason_arcade.h"
 #include "debug_menu.h"
 #include "player_controls.h"
@@ -80,6 +81,10 @@ static int compare_sort_key(double a, double b)
      * Keep an already playing music stream alive across the inventory and
      * pause screens. The audio service can then refill the original cue. */
     if (MEM32(0x163D21C) && MEM32(0x13E85C8)) goto loc_000CBB31;
+@@ 21619 -0 +3 @@
+    /* Bank and index are valid here, before any old cues are displaced. */
+    if (survival_skip_sound(MEM32(MEM32(esi+0x20)+ebp*0x9C+0x84)))
+        goto loc_000CCEA6;
 @@ 22828 -0 +1 @@
     if (recomp_jason_arcade && recomp_jason_silent_event(edx)) goto loc_000CD7C1;
 @@ 22935 -0 +11 @@

@@ -55,6 +55,7 @@ class LauncherTests(unittest.TestCase):
                     z.writestr('kit/tools/release/media.py', tool)
                 return content_revision(source)
             self.assertEqual(revision('a','b'), revision('c','b'))
+            self.assertEqual(revision('a','line 1\r\nline 2'), revision('a','line 1\nline 2'))
             self.assertNotEqual(revision('a','b'), revision('a','c'))
 
     @unittest.skipUnless(os.getenv('BOOMSTICK_TEST_KIT'), 'Set BOOMSTICK_TEST_KIT to an unpacked Windows kit')

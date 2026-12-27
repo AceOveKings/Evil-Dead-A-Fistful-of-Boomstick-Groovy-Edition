@@ -5,16 +5,103 @@
 #include "story_progress.h"
 #include "../../debug_menu.h"
 #include "../../ash_sword.h"
+@@ 9 -0 +2 @@
+#include "../../instant_spells.inc"
+#include "../../combat_remains.inc"
 @@ 2665 -1 +1 @@
     SET_LO8(eax, story_book_available(MEM8(0x1628D9F)));
+@@ 15273 -0 +4 @@
+    /* Blood pools only. Leave the shared particle clock and airborne spray alone. */
+    if (!MEM32(0x163D228))
+        MEMF(ebx + 0x64) = blood_pool_age(MEMF(ebx + 0x64), MEMF(ebx + 0x68),
+                                        MEMF(0x1628150), MEM32(ebx + 0x70));
 @@ 15749 -0 +3 @@
     /* Scripted exits can finish a chapter directly when Ash enters them. */
     if (!(MEM32(0x165A08C) & 1))
         achievements_campaign_clear((const char *)XBOX_PTR(0x163E5A0));
+@@ 40153 -0 +2 @@
+    /* gib1, gib2, gib3. Ground cleanup uses ten times this value at 30 Hz. */
+    if (esi == 2 || esi == 3 || esi == 0x56) MEMF(0x1609B88) = 30.f;
+@@ 57687 -0 +3 @@
+    /* The slow book chain runs out of ticks in big crowds. Send three
+       links per update after the initial bolt for instant Lightning. */
+    if (pickup_lightning) ebx=ebp=174-esi/3;
+@@ 61512 -0 +2 @@
+    float impact_y;
+    tick_landed_limbs(MEMF(0x1628150));
+@@ 61597 -0 +1 @@
+    impact_y = (float)fp_top();
+@@ 61619 -0 +1 @@
+    impact_y = (float)fp_top();
+@@ 61633 -0 +1 @@
+    land_limb(esp, impact_y);
+@@ 61708 -0 +2 @@
+    unsigned next_limb = 0;
+    const LandedLimb *settled;
+@@ 61725 -0 +5 @@
+    /* Submit the resting poses through the original camera cull and renderer,
+       then draw the live limb. Never swap out the game's flying limb. */
+    while (next_limb < landed_capacity && landed_limbs[next_limb].remaining <= 0)
+        ++next_limb;
+    settled = next_limb < landed_capacity ? &landed_limbs[next_limb++] : NULL;
+@@ 61733 -1 +1 @@
+    if (!settled && CMP_EQ(_fa, _fb)) goto loc_0009FF78; /* je: equal / zero */
+@@ 61738 -0 +6 @@
+    if (settled) {
+        landed_transform(settled, esp + 0x4C, esp + 0x14);
+        edx = esp + 0x14;
+        PUSH32(esp, edx);
+        goto cull_limb;
+    }
+@@ 61755 -0 +1 @@
+cull_limb: ;
+@@ 61823 -0 +4 @@
+    if (settled) {
+        landed_draw_args(settled, esp + 0x14, esp + 0x4C);
+        goto loc_0009FF63;
+    }
+@@ 61861 -1 +1 @@
+    eax = settled ? settled->model : MEM32(0x16048B8);
+@@ 61883 -0 +1 @@
+    if (settled) goto loc_0009FE30;
+@@ 64873 -0 +1 @@
+    pickup_lightning=0;
+@@ 65020 -0 +1 @@
+    pickup_quake=0; /* Also called by scripted waves. */
+@@ 66438 -0 +9 @@
+    if (pickup_quake) {
+        /* Spread the existing dust and debris around the cast origin.
+           Supply both the terrain sample and the subsequent wall ray. */
+        const float t=2.f-MEMF(0x1604258);
+        const float angle=6.2831853f*(t+ebp/(float)MEM32(esp+0x28));
+        const float radius=4.f+(pickup_radius-4.f)*t;
+        MEMF(esp+0x2C)=MEMF(esp+0x18)=MEMF(0x16042F8)+radius*cosf(angle);
+        MEMF(esp+0x30)=MEMF(esp+0x20)=MEMF(0x1604300)+radius*sinf(angle);
+    }
+@@ 66640 -0 +1 @@
+    if (pickup_quake) goto loc_000A1FE5; /* Already struck on collection. */
 @@ 67372 -0 +1 @@
     if (recomp_debug_cheats() & CHEAT_MAGIC) goto loc_000A24F3;
+@@ 67539 -0 +4 @@
+    if (MEM32(esp+0x20)) {
+        pickup_quake=1;
+        pickup_seismic_hit();
+    }
+@@ 67629 -1 +7 @@
+    pickup_lightning=MEM32(esp+0x20)!=0;
+    if (pickup_lightning) {
+        /* Snapshot at collection, before Ash can run out of range.
+           Resume at the charge flash, past the book's cone query. */
+        MEM32(0x16DD54)=pickup_enemies(0x16DDA0,1);
+        MEM32(0x16042C8)=MEM32(0x16DD54) ? 185 : 0;
+    } else MEM32(0x16042C8)=200;
 @@ 68915 -0 +1 @@
     if (recomp_debug_cheats() & CHEAT_MAGIC) goto loc_000A2D7B;
+@@ 73644 -0 +4 @@
+    /* The weapon wheel has no artwork for SharpShovel, NewMotorChainsaw
+       or ElectricSword and defaults to the basic chainsaw. Use the prior
+       tier's card for display only. Keep the equipped slot for attacks. */
+    if (ecx==10 || ((ecx==3 || ecx==6) && survival_active())) --ecx;
 @@ 74594 -0 +5 @@
     /* The hand already passed the retail ownership check. Let an equipped
      * ammo weapon use the normal successful shot path even with an empty clip.

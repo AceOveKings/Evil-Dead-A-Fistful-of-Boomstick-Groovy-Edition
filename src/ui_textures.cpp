@@ -132,6 +132,9 @@ void indexPack(Catalog &catalog, const char *pack, Pack type = Pack::ui) {
             art.face=tag=="cros" ? 0 : tag=="circ" ? 1 : tag=="squr" ? 2 : tag=="tria" ? 3 : -1;
         }
         if (!strcmp(pack,"FONTS") && tag=="futr") art.sprite = UiSprite::lettering;
+        else if (!strcmp(pack,"FE_GALRY") && (tag=="brd1" || tag=="brd2" || tag=="brd3" || tag=="brd4"))
+            art.sprite = UiSprite::galleryFrame;
+        else if (!strcmp(pack,"FE_GALRY") && tag=="logo") art.sprite = UiSprite::galleryLogo;
         else if (tag == "fogm") art.sprite = UiSprite::fog;
         // Inventory frames, interaction prompts and spell effects have their own centers.
         else if ((!strcmp(pack,"HUD_ALL") || !strcmp(pack,"HUD2D")) &&

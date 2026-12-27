@@ -1,4 +1,5 @@
 #include "survival_pages.h"
+#include "sword_lightning.h"
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
@@ -41,7 +42,7 @@ using S=Sign;
 constexpr Page pages[]={
     {L"Boomstick, Baby!","Shotgun blasts deal 15% more damage.",G::common,S::gun,6},
     {L"Groovy","Your chainsaw deals 20% more damage.",G::common,S::saw,6},
-    {L"Shop Smart","Adds a weapon to your inventory. Guns come loaded with spare ammo.",G::common,S::sword,0},
+    {L"Shop Smart","Add this weapon to your inventory for the rest of this run.",G::common,S::sword,0},
     {L"Buckshot Buffet","Get 12 shrapnel shells. Switch ammo on your shotgun to use them.",G::common,S::shells,0},
     {L"Deadite Insurance","Gain one extra health gem and fill it immediately.",G::rare,S::health,4},
     {L"Knowby's Apprentice","Learn this spell and refill your magic.",G::common,S::spell,0},
@@ -53,24 +54,61 @@ constexpr Page pages[]={
     {L"Trigger Happy","Fire and reload your shotgun twice as fast. Each blast spends an extra shell if you have one.",G::cursed,S::shot,1},
     {L"Blood Money","Each kill heals 25 health. Health pickups stop working.",G::cursed,S::health,1},
     {L"Mind Over Matter","Raise your magic limit by 25 and refill your magic.",G::common,S::mana,4},
-    {L"Diamond Edge","Fit a diamond blade to your chainsaw. Keep all your saw damage upgrades.",G::legendary,S::saw,1},
+    {L"Diamond Edge","Fit the strongest blade to your power saw. Keep your Groovy bonuses.",G::legendary,S::saw,1},
     {L"Thick Skin","Take 8% less damage from enemy attacks.",G::rare,S::health,5},
     {L"Fire Sale","Get 12 explosive shells and 16 standard shells.",G::rare,S::fire,0},
     {L"Patch Job","Recover up to two health gems and get 12 shells.",G::common,S::health,0},
     {L"Stockroom Key","Restock every gun you own. Get explosive and shrapnel shells and refill magic.",G::legendary,S::drum,0},
     {L"Last Laugh","Deal 10% more damage with every weapon and damaging spell.",G::rare,S::shot,5},
-    {L"Box of Shells","Add 36 standard shotgun shells to your supply.",G::common,S::shells,0}
+    {L"Box of Shells","Add 36 standard shotgun shells to your supply.",G::common,S::shells,0},
+    {L"Razor Teeth","Sharpen the chain for harder hits with every swing and thrust.",G::common,S::saw,1},
+    {L"More Horsepower","Fit a new motor. Your sharpened chainsaw deals 20% more damage.",G::rare,S::saw,1},
+    {L"Cold Steel","Trade the sickle for a sword with a longer combo.",G::common,S::sword,1},
+    {L"Shock and Awe","Electrify your sword. Sword hits deal double damage.",G::rare,S::sword,1},
+    {L"Grave Digger","Sharpen your shovel. Shovel hits deal 50% more damage.",G::common,S::sword,1},
+    {L"Long Shot","Fit a longer barrel. All pistol rounds deal 50% more damage.",G::rare,S::gun,1},
+    {L"Blood Drive","Upgrade the Leecher to spray blood. Get 100 units of blood.",G::rare,S::shot,1},
+    {L"Light It Up","Turn your spray pump into a flamethrower and get 100 more fuel.",G::rare,S::fire,1},
+    {L"Hot Lead","Get 24 armor-piercing and 24 incendiary rounds for the pistol.",G::common,S::gun,0},
+    {L"Heavy Metal","Get 60 armor-piercing and 60 incendiary rounds for the Gatling gun.",G::rare,S::drum,0},
+    {L"Sour Grapes","Get 12 rounds of grapeshot for the hand cannon.",G::common,S::shells,0},
+    {L"Fireworks","Get 6 Molotovs, 6 sticks of dynamite and 6 flares for the grenade launcher.",G::rare,S::fire,0}
 };
 static_assert(std::size(pages)==unsigned(P::count));
-struct Grant { unsigned id, pool, rounds; const wchar_t *name; };
-constexpr Grant guns[]={
-    {13,4,48,L"Pistol"}, {9,0,0,L"Sword"}, {18,11,18,L"Hand cannon"},
-    {25,7,120,L"Gatling gun"}, {24,16,100,L"Flamethrower"}, {2,0,0,L"Shovel"}
+// Each row names the actual inventory slot. Replacements are ordered from
+// first to last so a later tier also retires its whole line from Shop Smart.
+struct Gear {
+    unsigned id;
+    const wchar_t *name;
+    unsigned previous=0;
+    Power power=P::shop;
+};
+constexpr Gear gear[]={
+    {2,L"Shovel"}, {8,L"Sickle"}, {11,L"Leecher"}, {13,L"Pistol"},
+    {18,L"Hand cannon"}, {19,L"Molotov cocktails"}, {22,L"Grenade launcher"},
+    {23,L"Spray pump"}, {25,L"Gatling gun"}, {26,L"Dynamite"},
+    {3,L"Sharpened shovel",2,P::spade},
+    {5,L"Sharpened chainsaw",4,P::sharpen}, {6,L"Power chainsaw",5,P::motor},
+    {7,L"Diamond chainsaw",6,P::steel},
+    {9,L"Sword",8,P::blade}, {10,L"Electric sword",9,P::electric},
+    {12,L"Exsanguinator",11,P::siphon}, {14,L"Long-barrel pistol",13,P::barrel},
+    {17,L"Drum shotgun",15,P::drum}, {24,L"Flamethrower",23,P::torch}
+};
+// One entry per ammo pool. The launcher can fire the two throwables from
+// their existing stocks. Slot 21 has no usable hand weapon, flares use 15.
+struct Supply { unsigned pool, gun, rounds; Power page=P::shop; };
+constexpr Supply supplies[]={
+    {4,13,48}, {5,13,24,P::pistolAmmo}, {6,13,24,P::pistolAmmo},
+    {7,25,120}, {8,25,60,P::gatlingAmmo}, {9,25,60,P::gatlingAmmo},
+    {10,12,100}, {11,18,18}, {12,18,12,P::grape},
+    {13,19,6,P::launcherAmmo}, {14,26,6,P::launcherAmmo}, {15,22,6,P::launcherAmmo},
+    {16,23,100}
 };
 // Story locks, summons and possession can require actors a Survival map never loads.
-constexpr Grant spells[]={
-    {0,0,0,L"Stun"}, {1,0,0,L"Extra Strength"}, {3,0,0,L"Seismic Wave"},
-    {4,0,0,L"Rain of Fire"}, {10,0,0,L"Lightning"}
+struct Spell { unsigned id; const wchar_t *name; };
+constexpr Spell spells[]={
+    {0,L"Stun"}, {1,L"Extra Strength"}, {3,L"Seismic Wave"},
+    {4,L"Rain of Fire"}, {10,L"Lightning"}
 };
 template<class T> T &at(unsigned address) { return *reinterpret_cast<T *>(xbox_GetMemoryOffset()+address); }
 unsigned actor() { return at<unsigned>(0x1619bdc); }
@@ -100,25 +138,87 @@ void replace(unsigned base,unsigned upgrade) {
     owned(base)=0;
     for (unsigned i=0;i<3;++i) if (weapon(i)==base) weapon(i)=upgrade;
 }
+unsigned current(unsigned base) {
+    unsigned active=owned(base)==1 ? base : 0;
+    for (const auto &g:gear) if (g.previous==base) {
+        base=g.id;
+        if (owned(base)==1) active=base;
+    }
+    return active;
+}
+const Gear *equipment(P power,unsigned item=0) {
+    for (const auto &g:gear)
+        if (g.power==power && (power!=P::shop || item==g.id)) return &g;
+    return nullptr;
+}
+bool eligible(const Gear &g) {
+    return (!g.previous || owned(g.previous)==1) && !current(g.id);
+}
+unsigned carrier(const Supply &box) {
+    if (box.page==P::launcherAmmo && owned(22)==1) return 22;
+    return current(box.gun);
+}
+bool canUse(P page) {
+    if (page==P::launcherAmmo) return owned(22)==1;
+    for (const auto &box:supplies) if (box.page==page) return carrier(box)!=0;
+    return true;
+}
+void refill(P page) {
+    for (const auto &box:supplies) if (page==P::hoard || box.page==page)
+        if (const unsigned gun=carrier(box)) supply(box.pool,box.rounds,gun);
+}
+void equip(const Gear &g) {
+    if (g.previous) replace(g.previous,g.id);
+    else { owned(g.id)=1; variant(g.id)=0; }
+    if (g.id==17) supply(1,24,17);
+    else if (g.id==22) refill(P::launcherAmmo);
+    else for (const auto &box:supplies) {
+        if (box.gun==g.id && (box.page==P::shop || box.page==P::launcherAmmo))
+            supply(box.pool,box.rounds,g.id);
+        if (g.id==24 && box.gun==23) supply(box.pool,box.rounds,g.id);
+    }
+}
 unsigned pick(Book &book,bool magic) {
     unsigned chosen=~0u,n=0;
-    auto take=[&](const Grant &g){
-        if ((magic?learned(g.id):owned(g.id))!=1 && book.random(++n)==0) chosen=g.id;
-    };
-    if (magic) for (auto &g:spells) take(g);
-    else for (auto &g:guns) take(g);
+    if (magic) {
+        for (const auto &s:spells) if (learned(s.id)!=1 && book.random(++n)==0) chosen=s.id;
+    } else {
+        for (const auto &g:gear) if (!g.previous && eligible(g) && book.random(++n)==0) chosen=g.id;
+    }
     return chosen;
 }
 }
 const Page &page(Power id) { return pages[unsigned(id)]; }
 const wchar_t *itemName(Choice c) {
-    if (c.power==P::shop) for (auto &g:guns) if (g.id==c.item) return g.name;
+    if (const auto *g=equipment(c.power,c.item)) return g->name;
     if (c.power==P::apprentice) for (auto &s:spells) if (s.id==c.item) return s.name;
     return L"";
 }
 unsigned Book::random(unsigned bound) {
     rng^=rng<<13; rng^=rng>>17; rng^=rng<<5;
     return unsigned((uint64_t(rng)*bound)>>32);
+}
+Loot Book::rollDrop(unsigned previous) {
+    // Seven instant spells, three chances for ammunition and two for
+    // health. Only offer refills Ash can use. Never repeat the last item.
+    constexpr unsigned scrolls[]={200,201,203,204,210,205,206};
+    Loot choices[std::size(scrolls)+2];
+    unsigned count=0;
+    for (unsigned id:scrolls) if (id!=previous) choices[count++]={id,1};
+    if (previous!=370 && !rank(P::bloodMoney) && actor() && player() && hp()<maxHp()) {
+        choices[count++]={370,1};
+        choices[count++]={370,1};
+    }
+    // Standard refills follow the upgraded weapon. Special rounds enter
+    // through the book before they can turn up in a drop.
+    Loot ammo[1+std::size(supplies)];
+    unsigned boxes=0;
+    if (previous!=101) ammo[boxes++]={101,8};
+    for (const auto &box:supplies)
+        if (previous!=100+box.pool && carrier(box) && (box.page==P::shop || enabled(box.pool)))
+            ammo[boxes++]={100+box.pool,std::max(1u,box.rounds/4)};
+    const unsigned roll=random(count+(boxes ? 3 : 0));
+    return roll<count ? choices[roll] : ammo[random(boxes)];
 }
 void Book::vitals(Spread &v) const {
     if (actor() && player()) {
@@ -150,17 +250,19 @@ void Book::deal(Spread &v,const Spread *old) {
                 if (card.limit && rank(id)>=card.limit) continue;
                 if (grade==G::legendary && v.wave<5) continue;
                 if (grade==G::cursed && (curse || v.wave<2)) continue;
-                if ((id==P::shop && gun==~0u) || (id==P::apprentice && spell==~0u) ||
+                const auto *upgrade=equipment(id);
+                if ((upgrade && !eligible(*upgrade)) || (id!=P::shop && !canUse(id)) ||
+                    (id==P::shop && gun==~0u) || (id==P::apprentice && spell==~0u) ||
                     (id==P::pact && !caster) || (id==P::insurance && v.capacity>=1600) ||
                     (id==P::focus && v.maxMagic>=200) ||
-                    (id==P::firstAid && v.health>=v.capacity) ||
-                    (id==P::drum && owned(17)==1) || (id==P::steel && owned(7)==1)) continue;
+                    (id==P::firstAid && v.health>=v.capacity)) continue;
                 auto same=[id](const Choice &c){return c.power==id;};
                 if (std::any_of(v.choices.begin(),v.choices.begin()+slot,same)) continue;
                 if (old && slots==2 && same(old->choices[v.claimed])) continue;
                 if (old && !pass && std::any_of(old->choices.begin(),old->choices.end(),same)) continue;
                 unsigned w=grade==G::legendary ? 2 : grade==G::rare ? 7 : grade==G::cursed ? 5 : 12;
-                if (id==P::shop || id==P::apprentice) w+=8;
+                if (id==P::shop) w+=18;
+                if (id==P::apprentice || upgrade) w+=8;
                 weight+=w;
                 if (random(weight)<w)
                     v.choices[slot]={id,id==P::shop ? gun : id==P::apprentice ? spell : 0,rank(id)+1};
@@ -210,24 +312,24 @@ void Book::heal(unsigned amount) {
 }
 void Book::apply(Choice c) {
     if (!actor() || !player() || hp()<=0) return;
-    if (!initial.actor) remember();
     const auto power=c.power;
+    const auto *g=equipment(power,c.item);
+    if (g ? !eligible(*g) : power==P::shop || !canUse(power)) return;
+    if (!initial.actor) remember();
     if (page(power).limit) ++ranks[unsigned(power)];
+    if (g) {
+        equip(*g);
+        at<unsigned>(0x16388ac)=1;
+        return;
+    }
     const auto shotgun=owned(17)==1 ? 17u : 15u;
     switch (power) {
     case P::apprentice: learned(c.item)=1; mana()=maxMana(); break;
-    case P::shop:
-        for (auto &g:guns) if (g.id==c.item) {
-            owned(g.id)=1;
-            variant(g.id)=0;
-            supply(g.pool,g.rounds,g.id);
-        }
-        break;
+    case P::pistolAmmo: case P::gatlingAmmo: case P::grape: case P::launcherAmmo:
+        refill(power); break;
     case P::buckshot: supply(2,12,shotgun); break;
     case P::insurance: maxHp()=int16_t(std::min(1600,maxHp()+200)); heal(200); break;
     case P::focus: maxMana()=std::min(200.f,maxMana()+25); mana()=maxMana(); break;
-    case P::drum: replace(15,17); supply(1,24,17); break;
-    case P::steel: replace(4,7); break;
     case P::pact:
         maxHp()=int16_t(maxHp()*3/4);
         hp()=std::min(hp(),maxHp());
@@ -236,7 +338,7 @@ void Book::apply(Choice c) {
     case P::firstAid: heal(400); supply(1,12,shotgun); break;
     case P::hoard:
         supply(1,48,shotgun); supply(2,16,shotgun); supply(3,16,shotgun);
-        for (auto &g:guns) if (owned(g.id)==1) supply(g.pool,g.rounds,g.id);
+        refill(power);
         mana()=maxMana();
         break;
     case P::ammo: supply(1,36,shotgun); break;
@@ -270,6 +372,22 @@ int Book::strike(unsigned attack,int damage,unsigned target,unsigned source) {
     if (source!=actor() && !magic) return damage;
     const bool saw=(attack>=4 && attack<=6) || attack==10 || (attack>=45 && attack<=52);
     const bool shells=attack==0 || attack==2 || attack==3 || attack==38 || attack==39 || attack==56;
+    // A slot swap changes the model but common attacks still arrive as
+    // base hits. Preserve critical hits and Strength, and never scale an
+    // already upgraded saw hit (45..52) a second time.
+    if (saw && attack<45 && weapon(1)>=5 && weapon(1)<=7) {
+        // Native hit table: swing, low swing, power swing, thrust.
+        constexpr int base[]={25,25,100,3}, sharp[]={50,50,150,5}, diamond[]={65,65,200,7};
+        unsigned type=attack==10 ? 3 : attack-4;
+        int tier=weapon(1)==7 ? diamond[type] : sharp[type];
+        if (weapon(1)==6) tier=tier*6/5;
+        damage=(damage*tier+base[type]/2)/base[type];
+    } else if (lightning::swordHit(weapon(0),attack)) {
+        damage*=2;
+    } else if ((weapon(0)==3 && (attack==1 || attack==11 || attack==31)) ||
+               (weapon(0)==14 && (attack==8 || attack==9 || attack==40 || attack==41))) {
+        damage=(damage*3+1)/2;
+    }
     unsigned percent=100+10*rank(P::vengeance);
     if (saw) percent+=20*rank(P::groovy);
     if (shells) percent+=15*rank(P::boomstick);

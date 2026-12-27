@@ -1537,6 +1537,8 @@ extern void recomp_reset_level_clock(void);
 @@ 42206 -0 +2 @@
     /* First-run defaults. Loading OPTIONS.DAT restores the player's choice. */
     MEM32(0x163C6F4) = recomp_vibration_preference(1);
+@@ 42582 -0 +1 @@
+    { extern void clear_landed_limbs(void); clear_landed_limbs(); }
 @@ 42585 -0 +1 @@
     story_seed_plus();
 @@ 42591 -0 +1 @@
@@ -1589,7 +1591,7 @@ extern void recomp_reset_level_clock(void);
 @@ 47377 -0 +3 @@
     /* Only the injection below has the pickup manager's entry as the
        return address. The 0x3c frame precedes it and the seven arguments. */
-    survival_scroll_allocated(edi,MEM32(esp+0x3C)==0x00057490u);
+    survival_drop_allocated(edi,MEM32(esp+0x3C)==0x00057490u);
 @@ 48187 -0 +1 @@
     story_weapon_upgraded(LO16(edi));
 @@ 48217 -0 +1 @@
@@ -1597,20 +1599,20 @@ extern void recomp_reset_level_clock(void);
 @@ 48813 -0 +1 @@
     if (story_duplicate_spell(eax)) goto loc_00057487;
 @@ 48942 -0 +20 @@
-    /* Drain before iteration. A scroll can itself cause several kills
+    /* Drain before iteration. A spell can itself cause several kills
        while this manager is consuming a pickup. */
     if (MEM8(0x165A08C)&1) {
-        SurvivalScroll scroll;
-        if (survival_take_scroll(&scroll)) {
+        SurvivalDrop drop;
+        if (survival_take_drop(&drop)) {
             const uint32_t saved_eax=eax, saved_ecx=ecx, saved_edx=edx, saved_flags=g_eflags;
             PUSH32(esp, 5);
-            PUSH32(esp, SURVIVAL_SCROLL_TICKS);
-            PUSH32(esp, 1);
-            PUSH32(esp, scroll.item);
+            PUSH32(esp, SURVIVAL_DROP_TICKS);
+            PUSH32(esp, drop.quantity);
+            PUSH32(esp, drop.item);
             esp-=12;
-            MEMF(esp)=scroll.x;
-            MEMF(esp+4)=scroll.y;
-            MEMF(esp+8)=scroll.z;
+            MEMF(esp)=drop.x;
+            MEMF(esp+4)=drop.y;
+            MEMF(esp+8)=drop.z;
             g_ebp=g_seh_ebp=ebp;
             PUSH32(esp, 0x00057490u); RECOMP_ABI_CALL(0x000568B0u, sub_000568B0);
             esp+=28;
@@ -1620,11 +1622,11 @@ extern void recomp_reset_level_clock(void);
 @@ 49189 -0 +4 @@
     /* Leave the one-use healing supply on the floor until Ash needs it. */
     if (MEM16(esi+0xA0)==370 && survival_block_health()) goto loc_0005766D;
-    if (MEM16(esi+0xA0)==370 && boss_rush_active() &&
+    if (MEM16(esi+0xA0)==370 && (boss_rush_active() || survival_is_drop(esi-76)) &&
         MEM16(MEM32(0x1619BDC)+0x110)>=MEM16(MEM32(0x1619BD8)+0xFC)) goto loc_0005766D;
 @@ 49239 -1 +4 @@
     if (survival_is_drop(esi-76))
-        MEM16(esi+0xA2)=survival_scroll_age(esi-76);
+        MEM16(esi+0xA2)=survival_drop_age(esi-76);
     else
         MEM16(esi + 0xA2) = MEM16(esi + 0xA2) + 1;
 @@ 49338 -0 +1 @@

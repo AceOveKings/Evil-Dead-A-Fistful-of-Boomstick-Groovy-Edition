@@ -1,4 +1,5 @@
 #include "ash_voice.h"
+#include "sound_event.h"
 #include "dialogue_audio.h"
 #include "ashley_voice.h"
 #include "platform/host_time.h"
@@ -29,21 +30,7 @@ template<class T> const T *guest(uint32_t address) {
 }
 uint32_t word(uint32_t address) { return *guest<uint32_t>(address); }
 
-// The retail audio event hash advances six bits even for underscores.
-constexpr uint32_t eventHash(const char *s) {
-    uint32_t hash = 0;
-    unsigned shift = 0;
-    for (; *s; ++s) {
-        char c = *s;
-        if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
-        unsigned value = c >= 'A' && c <= 'Z' ? c - 'A' + 11 :
-                         c >= '0' && c <= '9' ? c - '0' + 1 : 0;
-        hash ^= value << shift;
-        shift += 6;
-        if (shift > 25) shift -= 25;
-    }
-    return hash;
-}
+using game_audio::eventHash;
 const std::unordered_set<uint32_t> playerVocals = {
     eventHash("ASH_ATTACK_HEAVY"), eventHash("ASH_ATTACK_LIGHT"), eventHash("ASH_ATTACK_MEDIUM"),
     eventHash("ASH_BREATHING"), eventHash("ASH_CANT"), eventHash("ASH_CANT_HE"),

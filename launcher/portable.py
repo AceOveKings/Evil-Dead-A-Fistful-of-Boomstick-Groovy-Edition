@@ -40,7 +40,7 @@ def runtime(folder, wheels):
             if not omit.intersection(name.parts):
                 lib.write(path, name.as_posix())
     (folder/'python313._pth').write_text('python313.zip\n.\npackages\n',encoding='ascii')
-    for name in ('disc.py', 'offline.py'):
+    for name in ('disc.py', 'offline.py', 'updates.py'):
         shutil.copyfile(HERE/name, folder/name)
     for line in (HERE/'wheels.sha256').read_text().splitlines():
         digest, name = line.split()
@@ -74,7 +74,12 @@ def content_revision(source):
                         'tools/release/media.py','tools/release/setup_game.py','tools/release/requirements.txt'):
                     continue
                 h.update(relative.encode('utf-8')+b'\0')
-                h.update(hashlib.sha256(archive.read(name)).digest())
+                data=archive.read(name)
+                # A Windows checkout can change line endings without changing
+                # imported content. Never normalize binary disc or art assets.
+                if relative.endswith(('.py','.json','.h','.txt')):
+                    data=data.replace(b'\r\n',b'\n')
+                h.update(hashlib.sha256(data).digest())
     return h.hexdigest()
 
 
@@ -98,7 +103,8 @@ def build(dest, pad=None):
     output = dest/(NAME+'.exe')
     args = [compiler, '/nologo', '/target:winexe', '/optimize+', '/platform:x64',
             '/win32manifest:'+str(HERE/'app.manifest'), '/out:'+str(output), '/codepage:65001',
-            '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll', '/reference:System.Core.dll']
+            '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll', '/reference:System.Core.dll',
+            '/reference:System.IO.Compression.dll']
     resources = ['/resource:'+str(path)+','+path.name for path in sorted((HERE/'art').glob('*.png'))]
     with tempfile.TemporaryDirectory() as temp:
         helper = Path(temp)/'make-icon.exe'
@@ -113,7 +119,7 @@ def build(dest, pad=None):
             shutil.copyfile(pad,native/pad.name)
         tests = Path(temp)/'launcher-tests.exe'
         subprocess.run([compiler, '/nologo', '/target:exe', '/main:LauncherTests', '/platform:x64',
-                        '/codepage:65001', '/out:'+str(tests), *resources, *sources,
+                        '/codepage:65001', '/reference:System.IO.Compression.dll', '/out:'+str(tests), *resources, *sources,
                         ROOT/'tests/launcher_options.cs'], check=True)
         subprocess.run([tests], check=True, timeout=60)
         subprocess.run([*args, '/win32icon:'+str(icon), *resources, *sources],check=True)

@@ -12,11 +12,11 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Evil Dead Launcher")]
 [assembly: AssemblyDescription("Offline launcher for A Fistful of Boomstick")]
-[assembly: AssemblyVersion("1.0.0.4")]
+[assembly: AssemblyVersion("1.0.0.5")]
 
 namespace EvilDead {
-internal sealed class Launcher : Form {
-    internal enum Hit { None, Boomstick, Regeneration, Help, Minimize, Maximize, Close, Primary, Secondary, Cancel, Dismiss, Reimport, Options, Sound }
+internal sealed partial class Launcher : Form {
+    internal enum Hit { None, Boomstick, Regeneration, Help, Minimize, Maximize, Close, Primary, Secondary, Cancel, Dismiss, Reimport, Options, Sound, Update, Report }
     readonly string root=AppDomain.CurrentDomain.BaseDirectory;
     Bitmap backdrop;
     int backdropPage=-1;
@@ -61,7 +61,10 @@ internal sealed class Launcher : Form {
             if(command)return RecompLauncher.Run(args);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new Launcher());
+            var app=new Launcher();
+            if(args.Length==1 && args[0]=="--updated")app.status="Update installed. "+Support.Version;
+            if(args.Length==1 && args[0]=="--update-failed")app.error="Update failed. Close any open game files and try again.";
+            Application.Run(app);
             return 0;
         }
     }
@@ -206,8 +209,10 @@ internal sealed class Launcher : Form {
             case Hit.Primary:return new Rectangle(61,489,201,56);
             case Hit.Secondary:return new Rectangle(278,489,205,56);
             case Hit.Cancel:return new Rectangle(61,546,134,43);
-            case Hit.Dismiss:return new Rectangle(676,485,151,45);
-            case Hit.Reimport:return new Rectangle(291,485,190,45);
+            case Hit.Reimport:return new Rectangle(659,206,205,46);
+            case Hit.Update:return new Rectangle(659,319,205,46);
+            case Hit.Report:return new Rectangle(659,425,205,46);
+            case Hit.Dismiss:return new Rectangle(709,538,155,46);
             default:return Rectangle.Empty;
         }
     }
@@ -215,6 +220,8 @@ internal sealed class Launcher : Form {
         if(help){
             yield return Hit.Dismiss;
             if(ready&&!regen)yield return Hit.Reimport;
+            yield return Hit.Update;
+            yield return Hit.Report;
             yield break;
         }
         if(options==null && !regen){
@@ -279,12 +286,12 @@ internal sealed class Launcher : Form {
         if(regen){
             Art.Status(g,"Evil Dead Regeneration",false);
         }else if(busy){
-            Art.Text(g,cancel?"Stopping setup…":stage,59,438,382,42,18,Art.Paper,true);
+            Art.Text(g,cancel?"Stopping…":stage,59,438,382,42,18,Art.Paper,true);
             Art.Text(g,percent+"%",429,438,60,42,17,Art.Paper,true,true);
             Art.Fill(g,Art.RGB(0x494445),61,496,422,6);
             Art.Fill(g,Art.Accent,61,496,422*percent/100f,6);
             if(!cancel)Button(g,Hit.Cancel,"Cancel","",false);
-            Art.Status(g,"Please leave the launcher open while setup runs.",false);
+            Art.Status(g,updating?"Leave the launcher open while the update runs.":"Please leave the launcher open while setup runs.",false);
         }else{
             string sub=playable?"Your copy is installed and ready to play.":"Choose your Xbox disc image or extracted game folder.";
             if(error!="")sub=error;
@@ -306,16 +313,18 @@ internal sealed class Launcher : Form {
         }else Art.Version(g);
         if(browser!=null)browser.Draw(g);
         if(help||drag){
-            Art.Panel(g,drag);
+            Art.Panel(g,drag,updateTag,supportStatus);
             if(!drag){
-                Button(g,Hit.Dismiss,"Got it","",true);
+                Button(g,Hit.Dismiss,"Back","back",true);
                 if(ready&&!regen)Button(g,Hit.Reimport,"Import again","back",false);
+                Button(g,Hit.Update,updateTag==""?"Check for updates":"Install & restart","",false);
+                Button(g,Hit.Report,"Report a bug","",false);
             }
         }
     }
 
     internal void ActivateHit(Hit h){
-        if(browser!=null || drag || (help && h!=Hit.Dismiss && h!=Hit.Reimport))return;
+        if(browser!=null || drag || (help && h!=Hit.Dismiss && h!=Hit.Reimport && h!=Hit.Update && h!=Hit.Report))return;
         if(options!=null && h!=Hit.Sound && h!=Hit.Minimize && h!=Hit.Maximize && h!=Hit.Close)return;
         if(h==Hit.Maximize){
             hover=pressed=Hit.None;Cursor=Cursors.Default;
@@ -334,9 +343,11 @@ internal sealed class Launcher : Form {
                 ReadProfile();
                 options=new Options(settings,PreviewMusic,EndOptions);
                 break;
-            case Hit.Help:help=true;break;
+            case Hit.Help:updateTag=supportStatus="";help=true;break;
+            case Hit.Report:if(help)ReportBug();break;
+            case Hit.Update:if(help)CheckUpdate();break;
             case Hit.Reimport:help=false;repair=true;error="";status="Select your original files to replace the installation.";break;
-            case Hit.Dismiss:help=false;break;
+            case Hit.Dismiss:help=false;updateTag=supportStatus="";break;
             case Hit.Regeneration:regen=true;break;
             case Hit.Boomstick:regen=false;break;
             case Hit.Primary:
