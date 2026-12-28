@@ -1,6 +1,6 @@
 @@ 8 -0 +1 @@
 #include "jason_arcade.h"
-@@ 9 -0 +763 @@
+@@ 9 -0 +797 @@
 #include <stdio.h>
 #include <string.h>
 #include "debug_menu.h"
@@ -494,13 +494,14 @@ static void build_settings_page(void)
     esp = saved;
 }
 
-static unsigned master_bar_level;
+/* Slot 26 is the third native slider on Audio and the only one on Display. */
+static unsigned settings_bar_level;
 
 static void build_audio_rows(void)
 {
     char list[256] = "Audio", label[32];
     recomp_settings_audio_begin();
-    master_bar_level = recomp_settings_master_level();
+    settings_bar_level = recomp_settings_master_level();
     for (int i = 0; i < AUDIO_ROWS; ++i) {
         recomp_settings_label(SETTINGS_AUDIO, i, label, sizeof(label));
         strcat(list, "/");
@@ -515,12 +516,35 @@ static void build_audio_rows(void)
     esp = saved + 4;
 }
 
+static float display_row_y(unsigned index)
+{
+    const unsigned slider = DISPLAY_BRIGHTNESS - first_setting_row;
+    if (slider >= visible_settings_rows) return .397f + .058f * index;
+    const float y = .397f + .056f * index + (index > slider ? .066f : 0.f);
+    if (index == slider) {
+        /* Use the same rectangle, bevel and fill as the volume controls.
+           Page rebuilds clear native objects, including when scrolling. */
+        const uint32_t bar = 0x16337A8 + 26 * 0x84;
+        const float bottom = y + .046f;
+        memset((void *)XBOX_PTR(bar),0,0x84);
+        MEMF(bar) = .3f;
+        MEMF(bar + 4) = bottom - MEMF(0x155270);
+        MEMF(bar + 8) = .7015625f;
+        MEMF(bar + 12) = bottom;
+        for (unsigned i=0x10; i<=0x2c; i+=4) MEM32(bar + i) = 0x7F;
+        MEM32(bar + 0x74) = 1;
+        MEM8(bar + 0x80) = 10;
+        settings_bar_level = (recomp_brightness()*255 + 50)/100;
+    }
+    return y;
+}
+
 /* Place labels between the logo and the native footer, with a group break after the mixer. */
 static void position_settings_row(unsigned index)
 {
     static const float audio_y[AUDIO_ROWS] = {0.402f, 0.503f, 0.604f, 0.730f, 0.784f, 0.838f, 0.892f};
     MEMF(0x1633FEC + 0x84 * index) = MEM32(0x1634B44) == 0xB
-        ? audio_y[index] : settings_page == SETTINGS_DISPLAY ? 0.397f + 0.058f * index :
+        ? audio_y[index] : settings_page == SETTINGS_DISPLAY ? display_row_y(index) :
         settings_page == SETTINGS_SURVIVAL ? .505f+.047f*index :
         settings_page == SETTINGS_SURVIVAL_RESULTS || settings_page == SETTINGS_END_SURVIVAL ? .710f+.055f*index :
         settings_page == SETTINGS_BOSS_RUSH ? .675f+.060f*index :
@@ -534,7 +558,7 @@ static void refresh_settings_row(int section, unsigned selected)
 {
     uint32_t text = 0x163358C + 60 * selected;
     if (section == SETTINGS_AUDIO && selected == 0) {
-        master_bar_level = recomp_settings_master_level();
+        settings_bar_level = recomp_settings_master_level();
         return;
     }
     recomp_settings_label(section, setting_at(section,selected), (char *)XBOX_PTR(text), 60);
@@ -717,6 +741,16 @@ static void settings_tick(void)
         return;
     }
     int direction = settings_direction();
+    if (settings_page == SETTINGS_DISPLAY && logical == DISPLAY_BRIGHTNESS) {
+        /* Single presses step once. Repeat after a short hold, in guest ticks. */
+        static float repeat;
+        const unsigned held = MEM32(0x1604108) & 0xA000;
+        if (direction || !held || selected != previous) repeat = 11.f;
+        else if ((repeat -= fminf(1.f,fmaxf(0.f,MEMF(0x1628150)))) <= 0.f) {
+            direction = (held == 0x2000) - (held == 0x8000);
+            repeat = 3.f;
+        }
+    }
     if (direction || accepted) adjust_settings_row(settings_page, selected, direction ? direction : 1);
 }
 
@@ -1040,7 +1074,7 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0x18) & 0xFFFFFFFFu;
     _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0x18 (32-bit) */
 @@ 13539 -1 +1 @@
-    SET_LO16(edx, MEM32(esp + 0x30) == 26 ? master_bar_level : ZX8(MEM8(0x163C6F9)));
+    SET_LO16(edx, MEM32(esp + 0x30) == 26 ? settings_bar_level : ZX8(MEM8(0x163C6F9)));
 @@ 13916 -0 +1 @@
     if (frontend_input_ready(eax)) goto loc_0004BECA;
 @@ 13935 -0 +21 @@
@@ -1247,7 +1281,7 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0x18) & 0xFFFFFFFFu;
     _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0x18 (32-bit) */
 @@ 21050 -1 +1 @@
-    SET_LO16(edx, MEM32(esp + 0x30) == 26 ? master_bar_level : ZX8(MEM8(0x163C6F9)));
+    SET_LO16(edx, MEM32(esp + 0x30) == 26 ? settings_bar_level : ZX8(MEM8(0x163C6F9)));
 @@ 21427 -0 +1 @@
     if (frontend_input_ready(eax)) goto loc_0004BECA;
 @@ 21446 -0 +21 @@

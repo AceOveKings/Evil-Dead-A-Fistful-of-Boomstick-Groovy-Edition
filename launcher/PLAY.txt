@@ -50,6 +50,9 @@ Choose Report a bug or press Y/Triangle and confirm with A/Cross to
 collect the current logs. From the main launcher screen, choose Resume
 Game or press B/Circle, F1 or Esc to go back.
 Lighting is in Options > Graphics here and Options > Display in the game.
+To adjust brightness, open Options > Display in the game and press left
+or right on Brightness. The original setting is 50. This changes gameplay
+only and leaves menus, the HUD and your desktop alone.
 
 PlayStation controllers
 Connect a DualShock 4, DualSense or DualSense Edge by USB or Bluetooth.

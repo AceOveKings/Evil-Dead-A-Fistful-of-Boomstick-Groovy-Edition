@@ -274,4 +274,11 @@ float4 ps_fxaa(Screen p):SV_TARGET {
     float3 b=.5*a+.25*(tex0.SampleLevel(samp0,uv-dir*.5,0).rgb+tex0.SampleLevel(samp0,uv+dir*.5,0).rgb);
     float lb=luminance(b); return float4((lb<lo||lb>hi)?a:b,mid.a);
 }
+float4 ps_world_brightness(Screen p):SV_TARGET {
+    float4 color;
+    [branch] if (finishView.y>0) color=ps_fxaa(p);
+    else color=tex0.Load(int3(p.pos.xy,0));
+    // Adjust midtones while preserving black, white and the original alpha.
+    return float4(pow(saturate(color.rgb),finishView.x),color.a);
+}
 )hlsl";

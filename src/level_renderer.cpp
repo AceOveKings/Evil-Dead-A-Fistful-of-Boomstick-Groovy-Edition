@@ -58,7 +58,7 @@ ComPtr<ID3D11DeviceContext> ctx;
 SceneReflections reflections;
 StageShadows stageShadows;
 ComPtr<ID3D11VertexShader> vs, screenVertex;
-ComPtr<ID3D11PixelShader> fxaa, downsample, guestPixel, cameraFrame, cameraDownsample;
+ComPtr<ID3D11PixelShader> fxaa, worldBrightness, downsample, guestPixel, cameraFrame, cameraDownsample;
 ComPtr<ID3D11PixelShader> ps, vertexMaterial, constantMaterial, solidMaterial, resolve, screenGlyph;
 ComPtr<ID3D11PixelShader> stageCombiner,stageVertex,stageResolve;
 ComPtr<ID3D11InputLayout> layout;
@@ -273,7 +273,7 @@ void unpack(uint32_t n, float *c)
 void flushTriangles();
 void finishWorldPass();
 void captureWorldImage(Target &rt,ID3D11ShaderResourceView *depthView,const VortexFootprint &vortex);
-void antialiasWorld(Target &rt);
+void filterWorld(Target &rt);
 void applyStageEffects(Target &rt,ID3D11ShaderResourceView *worldDepth);
 void clear(const Nv2aSurface *s, const Nv2aRenderState *r, uint32_t flags, uint32_t argb, uint32_t z)
 {
@@ -1121,7 +1121,7 @@ void finishWorldPass() {
         ctx->VSSetShader(vs.Get(),nullptr,0);
         ctx->IASetInputLayout(layout.Get());
     }
-    if (recomp_debug_antialias()) antialiasWorld(*rt);
+    filterWorld(*rt);
     if (!museum && recomp_debug_frame_rate()>60 && cameraFrame)
         captureWorldImage(*rt,depths.at({state.zeta_va,rt->hostWidth,rt->hostHeight}).sampled.Get(),vortex);
     // Start the expensive world commands while the guest submits its HUD.
@@ -1133,7 +1133,8 @@ void drawScene(const Nv2aSurface *surface, const Nv2aBatch *batch)
     const bool museum=story_museum_active();
     const auto *arena=survival::activeArena();
     const bool electric=!museum && lightning::equipped();
-    if (museum || crystal_lake_world_visible() || wardrobe_vortex_visible() || arena || electric || recomp_debug_frame_rate()>60 || recomp_debug_antialias()) {
+    if (museum || crystal_lake_world_visible() || wardrobe_vortex_visible() || arena || electric ||
+        recomp_debug_frame_rate()>60 || recomp_debug_antialias() || recomp_brightness()!=BRIGHTNESS_ORIGINAL) {
         const auto &r=*batch->state;
         if (surface->width==640 && surface->height==480 && r.zeta_va && r.depth_test_enable && r.depth_write &&
             batch->count && batch->vertices[0].rhw!=1.f) {
@@ -1320,9 +1321,20 @@ void captureWorldImage(Target &rt,ID3D11ShaderResourceView *depthView,const Vort
     ctx->PSSetShaderResources(1,1,&none);
     worldImageFrame=frameNumber;
 }
-void antialiasWorld(Target &rt) {
-    if(rt.antialiasFrame==frameNumber || !filtered.prepare(rt.hostWidth,rt.hostHeight)) return;
-    drawScanout(rt.srv.Get(),filtered,fxaa.Get());
+void filterWorld(Target &rt) {
+    // Only the live 3D view, before interpolation capture and HUD draws.
+    // The final scanout also handles menus and movies and must stay neutral.
+    const bool aa=recomp_debug_antialias();
+    const int level=recomp_brightness();
+    const bool adjust=level!=BRIGHTNESS_ORIGINAL && recomp_player_view_visible();
+    if ((!aa && !adjust) || rt.antialiasFrame==frameNumber || !filtered.prepare(rt.hostWidth,rt.hostHeight)) return;
+    if (adjust) {
+        Constants c{};
+        c.finishView[0]=std::exp2((BRIGHTNESS_ORIGINAL-level)/80.f);
+        c.finishView[1]=aa ? 1.f : 0.f;
+        bindDrawConstants(c);
+    }
+    drawScanout(rt.srv.Get(),filtered,adjust ? worldBrightness.Get() : fxaa.Get());
     // Both color buffers have identical descriptors. Keep the resolved
     // buffer for HUD drawing and reuse the old color buffer on the next pass.
     rt.texture.Swap(filtered.texture);
@@ -1588,7 +1600,8 @@ extern "C" int recomp_init_level_renderer(void)
     ComPtr<ID3DBlob> screen;
     if (!compile("vs_screen","vs_5_0",screen) ||
         FAILED(device->CreateVertexShader(screen->GetBufferPointer(),screen->GetBufferSize(),nullptr,&screenVertex)) ||
-        !makeMaterial("ps_fxaa",fxaa) || !makeMaterial("ps_downsample",downsample) ||
+        !makeMaterial("ps_fxaa",fxaa) || !makeMaterial("ps_world_brightness",worldBrightness) ||
+        !makeMaterial("ps_downsample",downsample) ||
         !makeMaterial("ps_guest_pixel",guestPixel)) return 0;
     D3D11_INPUT_ELEMENT_DESC e[] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},

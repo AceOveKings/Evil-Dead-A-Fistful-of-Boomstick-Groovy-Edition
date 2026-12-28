@@ -10,7 +10,8 @@ enum { SETTINGS_PAUSE = 1, SETTINGS_DISPLAY, SETTINGS_AUDIO,
 enum { REMAP_INVERT_X, REMAP_INVERT_Y, REMAP_STICK, REMAP_PROMPTS, REMAP_BUTTONS, REMAP_RESTORE, REMAP_ROWS };
 enum { CONTROLLER_BUTTONS = 16 };
 enum { AUDIO_ASHLEY_VOICE = 6, AUDIO_ROWS };
-enum { DISPLAY_PRESET, DISPLAY_RESOLUTION, DISPLAY_WINDOW_MODE, DISPLAY_FRAME_RATE, DISPLAY_VSYNC, DISPLAY_FOV, DISPLAY_SUBTITLE_SCALE,
+enum { DISPLAY_PRESET, DISPLAY_RESOLUTION, DISPLAY_WINDOW_MODE, DISPLAY_FRAME_RATE, DISPLAY_VSYNC, DISPLAY_BRIGHTNESS,
+       DISPLAY_FOV, DISPLAY_SUBTITLE_SCALE,
        DISPLAY_LIGHTING, DISPLAY_ANTIALIAS, DISPLAY_TEXTURE_FILTER, DISPLAY_REFLECTIONS, DISPLAY_ART,
        DISPLAY_COSTUMES, DISPLAY_FOCUS, DISPLAY_MOVIES, DISPLAY_ROWS };
 typedef struct { unsigned width, height; } RecompDisplaySize;
@@ -21,6 +22,8 @@ int recomp_frontend_click(float *x, float *y);
 void recomp_quit_to_desktop(void);
 int recomp_movie_fill(void);
 int recomp_window_mode(void);
+enum { BRIGHTNESS_ORIGINAL = 50 };
+int recomp_brightness(void);
 unsigned recomp_subtitle_percent(void);
 void recomp_draw_dialogue_subtitle(void);
 int recomp_show_costumes(void);

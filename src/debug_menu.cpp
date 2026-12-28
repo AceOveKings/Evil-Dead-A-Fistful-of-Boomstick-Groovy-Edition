@@ -106,6 +106,7 @@ std::atomic<bool> fillMovies{false};
 // The town backdrops and visibility sectors were authored for the original lens.
 constexpr int minFovOffset = -10, maxFovOffset = 6;
 std::atomic<int> fovOffset{0};
+std::atomic<int> brightness{BRIGHTNESS_ORIGINAL};
 constexpr int minSubtitlePercent=75, maxSubtitlePercent=200, subtitleStep=25;
 std::atomic<int> subtitlePercent{100};
 constexpr std::array<int,5> textureFilterLevels{1,2,4,8,16};
@@ -518,6 +519,7 @@ void readOptions(bool live) {
     enhancedLighting = integer(lightingKey,1,0,1) != 0;
     miniMap = integer(L"MiniMap",0,0,1) != 0;
     fovOffset.store(integer(L"FovOffset",0,minFovOffset,maxFovOffset));
+    brightness = integer(L"Brightness",BRIGHTNESS_ORIGINAL,0,100);
     const int savedSubtitle=integer(L"SubtitleScale",100,minSubtitlePercent,maxSubtitlePercent);
     subtitlePercent=(savedSubtitle+subtitleStep/2)/subtitleStep*subtitleStep;
     antialias.store(integer(L"AntiAliasing",1,0,1) != 0);
@@ -2223,6 +2225,7 @@ extern "C" void recomp_settings_label(int section, int index, char *out, size_t 
         }
         case DISPLAY_FRAME_RATE: name = "Frame Rate"; value = canPace ? std::to_string(rates[frameRate.load()]) + " fps" : "Unavailable"; break;
         case DISPLAY_VSYNC: { name = "VSync"; int sync = gpu_present_get_vsync(); value = sync < 0 ? "Unavailable" : sync ? on : off; break; }
+        case DISPLAY_BRIGHTNESS: name = "Brightness"; value = std::to_string(recomp_brightness()); break;
         case DISPLAY_FOV: name = "Field of View"; value = fov ? (fov > 0 ? "+" : "") + std::to_string(fov) + " deg" : "Original"; break;
         case DISPLAY_SUBTITLE_SCALE: {
             constexpr const char *sizes[]={"0.75x","1x","1.25x","1.5x","1.75x","2x"};
@@ -2353,6 +2356,15 @@ extern "C" void recomp_settings_adjust(int section, int index, int direction) {
         case DISPLAY_VSYNC: {
             int sync = gpu_present_get_vsync();
             if (sync >= 0) { gpu_present_set_vsync(!sync); saveSetting(L"VSync",sync ? L"0" : L"1"); }
+            break;
+        }
+        case DISPLAY_BRIGHTNESS: {
+            const int current = recomp_brightness();
+            const int next = std::max(0,std::min(100,current + 5*direction));
+            if (next != current) {
+                brightness = next;
+                saveSetting(L"Brightness",std::to_wstring(next));
+            }
             break;
         }
         case DISPLAY_FOV: fovOffset = std::max(minFovOffset,std::min(maxFovOffset,fovOffset.load()+direction)); saveSetting(L"FovOffset",std::to_wstring(fovOffset.load())); break;
@@ -2688,6 +2700,7 @@ extern "C" void recomp_debug_open_costumes() {
 extern "C" unsigned recomp_debug_cheats() { return cheats.load(); }
 extern "C" int recomp_enhanced_art() { return enhancedArt.load(); }
 extern "C" int recomp_enhanced_lighting() { return enhancedLighting.load(std::memory_order_relaxed); }
+extern "C" int recomp_brightness() { return brightness.load(std::memory_order_relaxed); }
 extern "C" int recomp_use_ashley_voice(AshCostume costume) {
     return ashley_costume(costume) && ashleyVoice.load();
 }
