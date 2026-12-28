@@ -23,23 +23,33 @@ int main() {
     CHECK(!calls.allow(2, 3, 4, 5, false, 40001));
     CHECK(calls.allow(2, 3, 4, 5, false, 45000));
 
-    CHECK(isVortex(eventHash("VORTEX_LOOP")));
-    CHECK(isVortex(eventHash("VORTEX_LIGHTNIN")));
-    CHECK(!isVortex(eventHash("GAME_LIGHTNING")));
-    CHECK(!isVortex(eventHash("ASH_VORTEX_CAUGHT")));
+    CHECK(sceneEffect(eventHash("VORTEX_LOOP")) == vortexEffect);
+    CHECK(sceneEffect(eventHash("VORTEX_LIGHTNIN")) == vortexEffect);
+    CHECK(sceneEffect(eventHash("THUNDER")) == thunderEffect);
+    CHECK(!sceneEffect(eventHash("GAME_LIGHTNING")));
+    CHECK(!sceneEffect(eventHash("RAIN")));
+    CHECK(!sceneEffect(eventHash("SHOTGUN_FIRE")));
+    CHECK(!sceneEffect(eventHash("ASH_VORTEX_CAUGHT")));
     float gain = 1.f, samples[32][2]{};
-    samples[0][0] = .5f;
-    samples[0][1] = -.5f;
-    mixVortex(samples, 32, gain, true, true);
-    CHECK(samples[0][0] == .11f && samples[0][1] == -.11f);
-    mixVortex(samples, 32, gain, false, false);
-    CHECK(gain > .22f && gain < .23f);
-    for (int i = 0; i < 530; ++i) mixVortex(samples, 32, gain, false, false);
-    CHECK(gain == 1.f);
-    for (int i = 0; i < 61; ++i) mixVortex(samples, 32, gain, false, true);
-    CHECK(gain == .22f);
-    mixVortex(samples, 32, gain, true, false);
-    CHECK(gain == 1.f);
+    for (unsigned effect : {vortexEffect, thunderEffect}) {
+        const float quiet = effect == thunderEffect ? .16f : .22f;
+        samples[0][0] = .5f;
+        samples[0][1] = -.5f;
+        mixAmbience(effect, samples, 32, gain, true, true);
+        CHECK(samples[0][0] == .5f * quiet && samples[0][1] == -.5f * quiet);
+        mixAmbience(effect, samples, 32, gain, false, false);
+        CHECK(gain > quiet && gain < quiet + .01f);
+        for (int i = 0; i < 530; ++i) mixAmbience(effect, samples, 32, gain, false, false);
+        CHECK(gain == 1.f);
+        mixAmbience(effect, samples, 32, gain, false, true);
+        CHECK(gain < 1.f && gain > quiet);
+        for (int i = 0; i < 60; ++i) mixAmbience(effect, samples, 32, gain, false, true);
+        CHECK(gain == quiet);
+        // A reused slot outside a scene must be at full volume immediately.
+        samples[0][0] = .5f;
+        mixAmbience(effect, samples, 32, gain, true, false);
+        CHECK(gain == 1.f && samples[0][0] == .5f);
+    }
 
     // Simulate a stream submitted tail-first. Re-reading one address for
     // resampling must not consume another block, even after a buffer wrap.

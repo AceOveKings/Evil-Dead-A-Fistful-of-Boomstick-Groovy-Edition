@@ -70,8 +70,6 @@ bool levelSpeech(uint32_t event) {
 // The title binds its channel, DirectSound configures the routing, then the XDK
 // assigns the hardware slot. Buffers and streams both reuse slots between actors.
 thread_local bool bindingAsh;
-// The upper nibble identifies a non-vocal effect. 1..6 are footfalls.
-constexpr unsigned vortexEffect = 7;
 thread_local unsigned bindingEffect;
 thread_local uint32_t bindingDialogue;
 thread_local SpokenLine bindingLine;
@@ -133,8 +131,8 @@ bool voicedEvent(uint32_t channel) {
     const char *bank = guest<char>(word(event + 0x80));
     uint32_t hash = word(event + 0x84);
     if (!_strnicmp(bank,"vo.",3)) bindingDialogue=hash;
-    bindingEffect = !_strnicmp(bank,"La.",3) && game_audio::isVortex(hash)
-                  ? vortexEffect : lakeFootstep(bank, hash);
+    bindingEffect = !_strnicmp(bank,"La.",3) ? game_audio::sceneEffect(hash) : 0;
+    if (!bindingEffect) bindingEffect = lakeFootstep(bank, hash);
     bool ash = (!_strnicmp(bank, "vo.", 3) && dialogue.count(hash)) ||
                (!_strnicmp(bank, "ashA.", 5) && playerVocals.count(hash)) ||
                (!_strnicmp(bank, "La.", 3) && hash == eventHash("QUIT_QUERY"));
@@ -155,7 +153,7 @@ struct VoiceHistory {
     // while the dry voice and the Xbox playback clock keep the original timing.
     std::array<float, 2048> delay{};
     float envelope = 0.f;
-    float vortexGain = 1.f;
+    float ambienceGain = 1.f;
     unsigned cursor = 0;
     float phase = 0.f;
     uint32_t binding = 0;
@@ -193,13 +191,14 @@ void filter(unsigned slot, float (*frames)[2], unsigned count) {
         history.binding = 0;
         return;
     }
-    if ((binding >> 28) == vortexEffect) {
-        game_audio::mixVortex(frames, count, history.vortexGain, history.binding != binding,
-                              dialogue_audio_scene());
+    const unsigned effect = binding >> 28;
+    if (effect == game_audio::vortexEffect || effect == game_audio::thunderEffect) {
+        game_audio::mixAmbience(effect, frames, count, history.ambienceGain,
+                                history.binding != binding, dialogue_audio_scene());
         history.binding = binding;
         return;
     }
-    if (unsigned step = binding >> 28) {
+    if (unsigned step = effect) {
         // Use the original foot-contact voice. Its 3D position, effects
         // volume, interruption and scene lifetime still belong to the game.
         if (history.binding != binding) {

@@ -96,18 +96,27 @@ struct CivilianCalls {
     }
 };
 
-// These are the level effects. Player lines, weapon lightning and the
-// wardrobe have independent sounds.
-constexpr bool isVortex(uint32_t event) {
-    return event == eventHash("VORTEX_LOOP") || event == eventHash("VORTEX_MOANS") ||
-           event == eventHash("VORTEX_RUMBLE") || event == eventHash("VORTEX_SPAWN") ||
-           event == eventHash("VORTEX_LIGHTNIN");
+// High nibble of the voice binding. 1..6 are reserved for footfalls.
+constexpr unsigned vortexEffect = 7, thunderEffect = 8;
+constexpr unsigned sceneEffect(uint32_t event) {
+    switch (event) {
+    case eventHash("THUNDER"):
+        return thunderEffect;
+    case eventHash("VORTEX_LOOP"): case eventHash("VORTEX_MOANS"):
+    case eventHash("VORTEX_RUMBLE"): case eventHash("VORTEX_SPAWN"):
+    case eventHash("VORTEX_LIGHTNIN"):
+        return vortexEffect;
+    default:
+        return 0;
+    }
 }
 
 // The VP renders 48 kHz stereo in small blocks. Start new bursts at the
-// current target. Fade running loops down in 40 ms and back up in 350 ms.
-inline void mixVortex(float (*samples)[2], unsigned count, float &gain, bool fresh, bool scene) {
-    constexpr float quiet = .22f;
+// current target so the first clap cannot drown out a word. Fade sounds
+// already in flight down in 40 ms and back up in 350 ms.
+inline void mixAmbience(unsigned effect, float (*samples)[2], unsigned count,
+                        float &gain, bool fresh, bool scene) {
+    const float quiet = effect == thunderEffect ? .16f : .22f;
     const float target = scene ? quiet : 1.f;
     if (fresh) gain = target;
     if (gain == 1.f && !scene) return;
