@@ -4,6 +4,7 @@
 extern "C" {
 #endif
 void recomp_ash_voice_init(void);
+int recomp_skip_civilian_call(uint32_t event, uint32_t actor);
 void recomp_prepare_ashley_voice(void);
 void recomp_ash_bank_loaded(uint32_t descriptors);
 float recomp_ash_speech_level(void);

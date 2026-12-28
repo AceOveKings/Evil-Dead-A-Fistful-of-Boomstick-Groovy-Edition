@@ -1,5 +1,6 @@
 #include "ash_voice.h"
 #include "sound_event.h"
+#include "campaign_audio.h"
 #include "dialogue_audio.h"
 #include "ashley_voice.h"
 #include "platform/host_time.h"
@@ -47,14 +48,37 @@ const std::unordered_set<uint32_t> playerVocals = {
 std::unordered_set<uint32_t> dialogue;
 bool trace;
 
+// The boss voices share the level effects bank with looping ambience.
+// Only route spoken cues from that bank through the speech cursor.
+bool levelSpeech(uint32_t event) {
+    switch (event) {
+    case eventHash("QUIT_QUERY"):
+    case eventHash("B1_INTRO"):
+    case eventHash("B1_OHNO"):
+    case eventHash("B2_INTRO"):
+    case eventHash("B2_BACK"):
+    case eventHash("B2_ANGRY"):
+    case eventHash("B2_CLOSE"):
+    case eventHash("B2_SPRAYED"):
+    case eventHash("B3_TAUNT"):
+        return true;
+    default:
+        return false;
+    }
+}
+
 // The title binds its channel, DirectSound configures the routing, then the XDK
 // assigns the hardware slot. Buffers and streams both reuse slots between actors.
 thread_local bool bindingAsh;
-thread_local unsigned bindingStep;
+// The upper nibble identifies a non-vocal effect. 1..6 are footfalls.
+constexpr unsigned vortexEffect = 7;
+thread_local unsigned bindingEffect;
 thread_local uint32_t bindingDialogue;
+thread_local SpokenLine bindingLine;
 std::mutex routeMutex;
 std::unordered_map<uint32_t, uint32_t> routeSettings;
-std::unordered_map<uint32_t,uint32_t> dialogueSettings;
+struct DialogueRoute { uint32_t event; SpokenLine line; };
+std::unordered_map<uint32_t,DialogueRoute> dialogueSettings;
 uint32_t nextBinding;
 constexpr uint32_t serialMask = 0x0fffffffu;
 std::array<std::atomic<uint32_t>, 256> slotBinding{};
@@ -83,6 +107,8 @@ unsigned lakeFootstep(const char *bank, uint32_t hash) {
 
 void ashleyBlock(unsigned slot, uint32_t address, uint8_t *block) {
     if (slot >= slotBinding.size()) return;
+    // Restore the original take before matching any costume replacement.
+    dialogue_audio_block(slot, address, block);
     const uint32_t binding = slotBinding[slot].load(std::memory_order_relaxed);
     if (!binding || binding > serialMask || !recomp_use_ashley_voice(recomp_debug_ash_costume()) ||
         !ashleyReady.load(std::memory_order_acquire)) return;
@@ -107,10 +133,16 @@ bool voicedEvent(uint32_t channel) {
     const char *bank = guest<char>(word(event + 0x80));
     uint32_t hash = word(event + 0x84);
     if (!_strnicmp(bank,"vo.",3)) bindingDialogue=hash;
-    bindingStep = lakeFootstep(bank, hash);
+    bindingEffect = !_strnicmp(bank,"La.",3) && game_audio::isVortex(hash)
+                  ? vortexEffect : lakeFootstep(bank, hash);
     bool ash = (!_strnicmp(bank, "vo.", 3) && dialogue.count(hash)) ||
                (!_strnicmp(bank, "ashA.", 5) && playerVocals.count(hash)) ||
                (!_strnicmp(bank, "La.", 3) && hash == eventHash("QUIT_QUERY"));
+    const auto variant = word(instance + 0x24);
+    // The event's selected variant contains the actual sound bank row.
+    // Leave level ambience, music and weapon effects on their own paths.
+    if (variant && (_strnicmp(bank, "La.", 3) || levelSpeech(hash)))
+        bindingLine = dialogue_audio_select(word(event + 0x80), hash, word(variant + 4));
     if (trace) std::fprintf(stderr,"[ASH-VOICE] bank %.12s event %08x speaker %s\n",
                             bank,hash,ash ? "Ash" : "other");
     if (trace && ash && hash == eventHash("ASH_KILL") && word(instance+0x24))
@@ -123,6 +155,7 @@ struct VoiceHistory {
     // while the dry voice and the Xbox playback clock keep the original timing.
     std::array<float, 2048> delay{};
     float envelope = 0.f;
+    float vortexGain = 1.f;
     unsigned cursor = 0;
     float phase = 0.f;
     uint32_t binding = 0;
@@ -158,6 +191,12 @@ void filter(unsigned slot, float (*frames)[2], unsigned count) {
     uint32_t binding = slotBinding[slot].load(std::memory_order_relaxed);
     if (!binding || !count) {
         history.binding = 0;
+        return;
+    }
+    if ((binding >> 28) == vortexEffect) {
+        game_audio::mixVortex(frames, count, history.vortexGain, history.binding != binding,
+                              dialogue_audio_scene());
+        history.binding = binding;
         return;
     }
     if (unsigned step = binding >> 28) {
@@ -260,19 +299,35 @@ extern "C" void recomp_prepare_ashley_voice() {
     if (!ready) std::fprintf(stderr, "[ASH-VOICE] Ashley voice pack unavailable\n");
 }
 
+extern "C" int recomp_skip_civilian_call(uint32_t event, uint32_t actor) {
+    if (word(event + 0x84) != eventHash("HELP")) return 0;
+    const uint32_t name = word(event + 0x80);
+    if (!name || *guest<char>(name) != 'C') return 0;
+    const uint32_t player = word(0x1619bdc);
+    const auto valid = [](uint32_t p) { return p >= 0x80000000u && p <= 0x83ffff5cu; };
+    if (!valid(actor) || !valid(player)) return 1;
+    const auto *from = guest<float>(actor + 0x98);
+    const auto *to = guest<float>(player + 0x98);
+    static thread_local game_audio::CivilianCalls calls;
+    return !calls.allow(actor, from[0]-to[0], from[1]-to[1], from[2]-to[2],
+                        word(0x1609e20) != 0, xbox_HostNowNs()/1000000ull);
+}
+
 extern "C" void recomp_ash_voice_source(uint32_t channel) {
-    bindingStep = 0;
+    bindingEffect = 0;
     bindingDialogue=0;
+    bindingLine.reset();
     bindingAsh = channel && voicedEvent(channel);
 }
 
 extern "C" void recomp_ash_voice_settings(uint32_t settings) {
     std::lock_guard<std::mutex> lock(routeMutex);
-    if (bindingDialogue) dialogueSettings[settings]=bindingDialogue; else dialogueSettings.erase(settings);
-    if (bindingAsh || bindingStep) {
+    if (bindingDialogue || bindingLine) dialogueSettings[settings]={bindingDialogue, bindingLine};
+    else dialogueSettings.erase(settings);
+    if (bindingAsh || bindingEffect) {
         nextBinding = (nextBinding + 1) & serialMask;
         if (!nextBinding) ++nextBinding;
-        routeSettings[settings] = nextBinding | (bindingStep << 28);
+        routeSettings[settings] = nextBinding | (bindingEffect << 28);
     } else routeSettings.erase(settings);
 }
 
@@ -286,7 +341,8 @@ extern "C" void recomp_ash_voice_route(uint32_t hardware) {
     // The hardware voice client stores up to three handles in its six-byte array.
     for (unsigned i = 0; i < std::min(count, 3u); ++i) {
         if (slots[i] >= slotBinding.size()) continue;
-        dialogue_audio_route(slots[i],cue==dialogueSettings.end() ? 0 : cue->second);
+        if (cue == dialogueSettings.end()) dialogue_audio_route(slots[i], 0, {});
+        else dialogue_audio_route(slots[i], cue->second.event, cue->second.line);
         mouthSamples[slots[i]].store(0, std::memory_order_relaxed);
         slotBinding[slots[i]].store(binding, std::memory_order_relaxed);
         if (trace && binding && binding <= serialMask) std::fprintf(stderr,"[ASH-VOICE] binding %u slot %u costume %d\n",

@@ -12,11 +12,11 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Evil Dead Launcher")]
 [assembly: AssemblyDescription("Offline launcher for A Fistful of Boomstick")]
-[assembly: AssemblyVersion("1.0.0.6")]
+[assembly: AssemblyVersion("1.0.0.7")]
 
 namespace EvilDead {
 internal sealed partial class Launcher : Form {
-    internal enum Hit { None, Boomstick, Regeneration, Help, Minimize, Maximize, Close, Primary, Secondary, Cancel, Dismiss, Reimport, Options, Sound, Update, Report }
+    internal enum Hit { None, Boomstick, Regeneration, Help, Minimize, Maximize, Close, Primary, Secondary, Cancel, Dismiss, Reimport, Options, Sound, Update, Report, Notice }
     readonly string root=AppDomain.CurrentDomain.BaseDirectory;
     Bitmap backdrop;
     int backdropPage=-1;
@@ -193,7 +193,9 @@ internal sealed partial class Launcher : Form {
         if(notify && (OptionsSaved==0 || !PostMessage(gameWindow,OptionsSaved,Handle,IntPtr.Zero)))
             status="Settings saved. Restart the game to apply them.";
         options=null;optionCapture=false;
-        ReadProfile();ClearFocus();Invalidate();
+        ReadProfile();
+        if(settings.UpdateNotices.Value==0){availableTag="";nextCheck=DateTime.MinValue;}
+        ClearFocus();Invalidate();
     }
     internal void CheckInstalled(){
         ready=false;repair=false;
@@ -238,6 +240,7 @@ internal sealed partial class Launcher : Form {
             case Hit.Sound:return new Rectangle(right-250,top,45,46);
             case Hit.Primary:return new Rectangle(61,489,201,56);
             case Hit.Secondary:return new Rectangle(278,489,205,56);
+            case Hit.Notice:return new Rectangle(61,563,422,44);
             case Hit.Cancel:return new Rectangle(61,546,134,43);
             case Hit.Reimport:return new Rectangle(659,206,205,46);
             case Hit.Update:return new Rectangle(659,319,205,46);
@@ -261,6 +264,7 @@ internal sealed partial class Launcher : Form {
             else if(!cancel)yield return Hit.Cancel;
         }
         if(options==null && !busy){
+            if(ShowNotice)yield return Hit.Notice;
             yield return Hit.Boomstick;
             yield return Hit.Regeneration;
             yield return Hit.Options;yield return Hit.Help;
@@ -330,14 +334,16 @@ internal sealed partial class Launcher : Form {
             if(!cancel)Button(g,Hit.Cancel,"Cancel","",false);
             Art.Status(g,updating?"Leave the launcher open while the update runs.":"Please leave the launcher open while setup runs.",false);
         }else{
-            string sub=playable?"Your copy is installed and ready to play.":"Choose your Xbox disc image or extracted game folder.";
+            string sub=playable?"Your copy is installed and ready to play.":
+                ShowNotice?"Choose or drop your Xbox ISO or game folder.":"Choose your Xbox disc image or extracted game folder.";
             if(error!="")sub=error;
             Art.Text(g,sub,59,411,453,68,16,error!=""?Art.RGB(0xffb599):Art.RGB(0xe3dfd7),false);
             Button(g,Hit.Primary,playable?"Play Game":"Select ISO",playable?"play":"iso",true);
             Button(g,Hit.Secondary,playable?"Verify Files":"Select Folder",playable?"check":"folder",false);
-            if(!playable)Art.Text(g,"Or drop your ISO or folder here",59,555,459,38,14,Art.Dim);
+            if(!playable && !ShowNotice)Art.Text(g,"Or drop your ISO or folder here",59,555,459,38,14,Art.Dim);
             Art.Status(g,status!=""?status:(playable?"Installed":"Game files required"),playable);
         }
+        if(ShowNotice)Art.UpdateNotice(g,Box(Hit.Notice),availableTag,Hot(Hit.Notice),Focus(Hit.Notice));
         if(padActive && browser==null && !help && !drag){
             if(busy){
                 PadArt.Hint(g,821,664,PadButton.B,"Cancel");
@@ -355,7 +361,9 @@ internal sealed partial class Launcher : Form {
                 Button(g,Hit.Dismiss,"Back","back",game==null);
                 if(game==null){
                     if(ready&&!regen)Button(g,Hit.Reimport,"Import again","back",false);
-                    Button(g,Hit.Update,updateTag==""?"Check for updates":"Install & restart","",false);
+                    string action=updateTag!=""?"Install & restart":requestedCheck?"Checking…":
+                        CanReview && RecompLauncher.Storage==null?"View update":"Check for updates";
+                    Button(g,Hit.Update,action,"",false);
                 }
                 Button(g,Hit.Report,"Report a bug","",game!=null);
             }
@@ -363,6 +371,7 @@ internal sealed partial class Launcher : Form {
     }
 
     internal void ActivateHit(Hit h){
+        if(h==Hit.Notice && !ShowNotice)return;
         if(game!=null && (h==Hit.Reimport || h==Hit.Update || h==Hit.Cancel))return;
         if(browser!=null || drag || (help && h!=Hit.Dismiss && h!=Hit.Reimport && h!=Hit.Update && h!=Hit.Report))return;
         if(options!=null && h!=Hit.Sound && h!=Hit.Minimize && h!=Hit.Maximize && h!=Hit.Close)return;
@@ -383,14 +392,16 @@ internal sealed partial class Launcher : Form {
                 ReadProfile();
                 options=new Options(settings,PreviewMusic,EndOptions);
                 break;
+            case Hit.Notice:
             case Hit.Help:
-                updateTag=supportStatus="";help=true;
+                updateTag=supportStatus="";help=true;requestedCheck=false;
+                if(game==null && CanReview)InspectUpdate();
                 if(game!=null && padActive){selection=Hit.Report;keys=true;}
                 break;
-            case Hit.Report:if(help)ReportBug();break;
+            case Hit.Report:if(help){requestedCheck=false;ReportBug();}break;
             case Hit.Update:if(help)CheckUpdate();break;
             case Hit.Reimport:help=false;repair=true;error="";status="Select your original files to replace the installation.";break;
-            case Hit.Dismiss:help=false;updateTag=supportStatus="";break;
+            case Hit.Dismiss:help=requestedCheck=false;updateTag=supportStatus="";break;
             case Hit.Regeneration:regen=true;break;
             case Hit.Boomstick:regen=false;break;
             case Hit.Primary:
@@ -649,6 +660,7 @@ internal sealed partial class Launcher : Form {
         }
     }
     void Poll(){
+        PollUpdates();
         if(music.Failed!=musicError){musicError=music.Failed;Invalidate();}
         if(game!=null && game.HasExited){
             gameExitCode=game.ExitCode;

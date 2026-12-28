@@ -70,6 +70,17 @@ class Updates(unittest.TestCase):
         self.assertEqual(u.latest(rs+[release('v1.0.0')],'v1.0.0-rc10')[0],'v1.0.0')
         self.assertIsNone(u.latest([release('v1.0.1-rc1')],'v1.0.0'))
 
+    def test_check_only_announces_available_windows_builds(self):
+        releases=[release('v1.0.0-rc6'),release('v1.0.0-rc8',draft=True),release('v1.0.0')]
+        releases[-1]['assets'].pop()  # Only the source archive has been uploaded.
+        for expected in ('CURRENT|v1.0.0-rc6','NEW|v1.0.0-rc7'):
+            with patch.object(u,'request',return_value=io.BytesIO(json.dumps(releases).encode())), \
+                 patch.object(u,'stage') as stage, patch('sys.stdout',new_callable=io.StringIO) as output:
+                u.main(['--check','v1.0.0-rc6'])
+                self.assertEqual(output.getvalue().strip(),expected)
+                stage.assert_not_called()
+            releases.append(release('v1.0.0-rc7',prerelease=True))
+
     def test_checksum_required(self):
         r=release('v1.1.0')
         r['assets'][1]['digest']=None

@@ -88,12 +88,16 @@ Verify Files checks your installation without a disc. To import again,
 open ? and choose Import again. A previous installation is kept beside
 the new one as a backup. Standalone saves are in %LOCALAPPDATA%\xboxrecomp.
 
-With the game closed, press F1 or choose ? for Help & updates.
+The launcher checks GitHub when it opens and every four hours while on
+the main screen. Select Update available to see the new version. Choose
+Back to keep playing. You can switch off automatic checks under Options >
+Interface > Update notifications. You can still check manually with the
+game closed. Press F1 or choose ? and select Check for updates.
 
-Check for updates looks for a newer Windows build on GitHub. Select
-Install & restart to download and verify it. If the game content changed,
-the launcher rebuilds it from your imported files. Leave the launcher open
-until it restarts. The previous files are kept in .update-...\previous.
+Choose Install & restart to download and verify the update. If the game
+content changed, the launcher rebuilds it from your imported files.
+Leave the launcher open until it restarts. You'll find the previous
+files in .update-...\previous.
 If you use RecompLauncher, update through your library instead.
 
 Report a bug opens a GitHub issue form and selects a ZIP in Explorer.

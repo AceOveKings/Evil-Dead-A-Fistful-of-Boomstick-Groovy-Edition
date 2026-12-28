@@ -527,10 +527,15 @@ static void pacing_marks(MCPXAPUState *d, int q, int64_t now_us, int *low, int *
     *high = d->monitor.queued_bytes_high / SAMPLE_BYTES;
     if (InterlockedCompareExchange(&g_low_latency, 0, 0)) {
         const int period = xa2_get_buffer_size();
-        /* Survival mixes a whole device buffer plus 32 ms of effects
-         * ahead. A slow device can borrow another 27 ms. Shed the extra
-         * lead after four healthy seconds so it doesn't persist in combat. */
+        /* Keep a whole device buffer plus 32 ms of effects ahead. A low
+         * queue can borrow another 27 ms. After a real underrun, restore
+         * the normal device reserve first, then step down over four
+         * healthy seconds instead of immediately risking another dropout. */
         int target = period + 6 * MIXER_FRAME_SAMPLES;
+        if (q < period && xa2_underruns())
+            d->pace_reserve_until_us = now_us + 12000000;
+        if (d->pace_reserve_until_us > now_us + 4000000)
+            return;
         if (q < period + 3 * MIXER_FRAME_SAMPLES)
             d->pace_reserve_until_us = now_us + 4000000;
         if (now_us < d->pace_reserve_until_us)

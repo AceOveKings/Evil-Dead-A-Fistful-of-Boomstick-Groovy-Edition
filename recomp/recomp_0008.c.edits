@@ -1,4 +1,5 @@
-@@ 9 -0 +8 @@
+@@ 9 -0 +9 @@
+#include "campaign_audio.h"
 #include "ash_sword.h"
 #include "ash_forelock.h"
 #include "ash_voice.h"
@@ -81,10 +82,13 @@ static int compare_sort_key(double a, double b)
      * Keep an already playing music stream alive across the inventory and
      * pause screens. The audio service can then refill the original cue. */
     if (MEM32(0x163D21C) && MEM32(0x13E85C8)) goto loc_000CBB31;
-@@ 21619 -0 +3 @@
+@@ 21619 -0 +6 @@
     /* Bank and index are valid here, before any old cues are displaced. */
-    if (survival_skip_sound(MEM32(MEM32(esi+0x20)+ebp*0x9C+0x84)))
-        goto loc_000CCEA6;
+    {
+        uint32_t event = MEM32(esi+0x20)+ebp*0x9C;
+        if (survival_skip_sound(MEM32(event+0x84)) || recomp_skip_civilian_call(event, MEM32(esp+0x18)))
+            goto loc_000CCEA6;
+    }
 @@ 22828 -0 +1 @@
     if (recomp_jason_arcade && recomp_jason_silent_event(edx)) goto loc_000CD7C1;
 @@ 22935 -0 +11 @@
@@ -113,12 +117,19 @@ static uint32_t music_output_volume(uint32_t volume) {
 
 @@ 26023 -1 +1 @@
     PUSH32(esp, music_output_volume(eax));
-@@ 26650 -0 +5 @@
-    /* A save or slow frame can drain the three submitted music packets.
-     * DirectSound accepts new packets on a starved stream. Keep the active
-     * cue and its disc cursor and let the usual file/packet pump refill it. */
-    if (MEM32(0x13E85C8) && MEM32(0x13E85A0) && MEM32(0x13E85A4))
+@@ 26649 -0 +10 @@
+    /* A brief starvation can refill normally. If all three packets remain
+     * pending or the stream stays starved without consuming data, use the
+     * title's own flush and refill without retiring the current cue. */
+    if (MEM32(0x13E85C8) && MEM32(0x13E85A0) && MEM32(0x13E85A4)) {
+        const int pending = MEM32(0x13E8450)==0x8000000Au && MEM32(0x13E8460)==0x8000000Au &&
+                            MEM32(0x13E8470)==0x8000000Au;
+        if (game_music_stalled(MEM32(0x13E85A0), MEM32(0x13E85B8), pending || !TEST_Z(_fa, _fb)))
+            goto loc_000CE8DD;
         goto loc_000CE8FB;
+    }
+@@ 26671 -0 +1 @@
+    if (MEM32(0x13E85C8)) goto loc_000CE8FB;
 @@ 26983 -1 +1 @@
     PUSH32(esp, music_output_volume(eax));
 @@ 28037 -0 +1 @@

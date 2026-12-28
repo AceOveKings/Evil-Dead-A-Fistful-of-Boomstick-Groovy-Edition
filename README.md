@@ -25,9 +25,11 @@ Grab the Windows x64 ZIP from [Releases](https://github.com/AceOveKings/Evil-Dea
 
 ## Updates and bug reports
 
-Starting with RC5, press **F1** or click **?** in the launcher to open **Help & updates**. Choose **Check for updates**, then **Install & restart** when a new build is available. If you installed the game through RecompLauncher, update it from your library.
+Starting with RC7, the launcher checks GitHub when it opens. If a newer Windows build is ready, select **Update available** below the play button. Choose **Install & restart** to download it, or **Back** to keep playing. If you installed through RecompLauncher, update from your library.
 
-In RC6, press **F1** or click **both sticks together** (**L3 + R3** on PlayStation) during play to pause and open the launcher. Press **O** or the controller’s **Menu / Options** button for settings. To report a problem, choose **Report a bug** or press **Y / Triangle** and confirm with **A / Cross**. Select **Resume Game** on the main launcher screen to pick up where you left off.
+You can turn off automatic checks under **Options → Interface → Update notifications**. To check manually, press **F1** or click **?** in the launcher and choose **Check for updates**. This also works on RC5 and RC6.
+
+In RC6 and later, press **F1** or click **both sticks together** (**L3 + R3** on PlayStation) during play to pause and open the launcher. Press **O** or the controller’s **Menu / Options** button for settings. To report a problem, choose **Report a bug** or press **Y / Triangle** and confirm with **A / Cross**. Select **Resume Game** on the main launcher screen to pick up where you left off.
 
 If the game crashes, choose **Report a bug** before launching it again. Each session replaces the game log. The launcher opens a GitHub issue form and selects a ZIP with your logs in Explorer. Give the ZIP a quick look, drag it into the issue and tell me what you were doing when things went wrong. Everything you post there is public.
 

@@ -939,7 +939,8 @@ extern "C" int story_cutscene_input(unsigned held, int button_pressed) {
     static unsigned drain=0;
     drain &= held;
     const unsigned state=ram<unsigned>(0x1609e20);
-    const bool scene=state>=1 && state<=4 && currentChapter()>=0 && ram<unsigned>(0x16d5d0)==1 && !ram<unsigned>(0x163d21c);
+    const bool campaign=currentChapter()>=0 && ram<unsigned>(0x16d5d0)==1;
+    const bool scene=state>=1 && state<=4 && campaign && !ram<unsigned>(0x163d21c);
     const bool paused=ram<unsigned>(0x163d21c)!=0;
     if (!state) arrivalActor=0;
     if (scene && !museumActive && ram<uint8_t>(0x1609f83)==6) {
@@ -948,7 +949,7 @@ extern "C" int story_cutscene_input(unsigned held, int button_pressed) {
             arrivalActor=ash;
     }
     dialogue_audio_tick((scene || (paused && state>=1 && state<=4 && currentChapter()>=0)) &&
-                        !museumActive && !fadeOutAt.load() && !skipping.load(),paused);
+                        !museumActive && !fadeOutAt.load() && !skipping.load(),paused,campaign && !museumActive);
     const ULONGLONG now=sceneTimeMs();
     ULONGLONG out=fadeOutAt.load(), in=fadeInAt.load();
     if (!scene) {

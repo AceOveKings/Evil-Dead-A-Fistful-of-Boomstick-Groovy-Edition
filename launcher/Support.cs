@@ -5,6 +5,8 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
 
 namespace EvilDead {
 internal static class Support {
@@ -83,8 +85,65 @@ internal static class Support {
 }
 
 internal sealed partial class Launcher {
-    string updateTag="", supportStatus="";
-    bool updating;
+    // The notice may arrive while Help is already open. Only arm the install
+    // button when the player opens the notice or explicitly checks for updates.
+    string availableTag="", updateTag="", supportStatus="";
+    bool updating, requestedCheck;
+    Task<string> releaseCheck;
+    DateTime nextCheck=DateTime.MinValue;
+    bool CanReview {get{return availableTag!="" && settings.UpdateNotices.Value!=0 && releaseCheck==null;}}
+    bool ShowNotice {get{return availableTag!="" && settings.UpdateNotices.Value!=0 &&
+        game==null && !busy && !playOnly && options==null && browser==null && !help && !drag;}}
+
+    static string LookupRelease(){
+        try{
+            // --check only reads release metadata and prints a single result.
+            var info=RecompLauncher.Worker("--check "+Support.Version,"updates.py");
+            using(var p=Process.Start(info)){
+                if(!p.WaitForExit(25000)){p.Kill();return "";}
+                string line=p.StandardOutput.ReadToEnd().Trim();
+                if(p.ExitCode==0 || line.StartsWith("ERROR|"))return line;
+            }
+        }catch(Exception){}
+        return "";
+    }
+    void InspectUpdate(){
+        if(availableTag=="")return;
+        if(RecompLauncher.Storage==null){
+            updateTag=availableTag;
+            supportStatus="Choose Back to keep playing this version.";
+        }else supportStatus=availableTag+" is available. Update it from your RecompLauncher library.";
+    }
+    void FinishLookup(string result){
+        bool manual=requestedCheck && help && game==null;
+        requestedCheck=false;
+        bool current=result=="CURRENT|"+Support.Version;
+        bool found=Regex.IsMatch(result,@"^NEW\|v[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(-rc[1-9][0-9]{0,4})?\z");
+        nextCheck=DateTime.UtcNow.AddMinutes(found||current?240:15);
+        if(current)availableTag="";
+        if(found && (manual || settings.UpdateNotices.Value!=0))availableTag=result.Substring(4);
+        if(updateTag!=availableTag)updateTag="";
+        if(manual){
+            if(found)InspectUpdate();
+            else if(current)supportStatus="You’re up to date.";
+            else supportStatus=result.StartsWith("ERROR|")?result.Substring(6):
+                "Couldn’t check for updates. Check your connection and try again.";
+            // A held confirm or a click already in progress must not install.
+            ClearFocus();
+            if(padActive)FocusPad();
+        }
+        if(manual || found || current)Invalidate();
+    }
+    void PollUpdates(){
+        if(releaseCheck!=null && releaseCheck.IsCompleted){
+            FinishLookup(releaseCheck.Result);
+            releaseCheck=null;
+        }
+        if(releaseCheck==null && started && !playOnly && game==null && Visible &&
+           WindowState!=FormWindowState.Minimized && !busy && !help && !drag &&
+           options==null && browser==null && settings.UpdateNotices.Value!=0 && DateTime.UtcNow>=nextCheck)
+            releaseCheck=Task.Run(()=>LookupRelease());
+    }
     static bool OpenShell(string path,string args){
         try{
             Process.Start(new ProcessStartInfo(path,args){UseShellExecute=true});
@@ -122,6 +181,16 @@ internal sealed partial class Launcher {
 
     void CheckUpdate(){
         if(game!=null)return;
+        if(updateTag==""){
+            if(CanReview && RecompLauncher.Storage==null){
+                InspectUpdate();return;
+            }
+            requestedCheck=true;
+            supportStatus="Checking GitHub for updates…";
+            if(releaseCheck==null)releaseCheck=Task.Run(()=>LookupRelease());
+            return;
+        }
+        if(RecompLauncher.Storage!=null || updateTag!=availableTag || releaseCheck!=null)return;
         string install=updateTag;
         bool previousTab=regen;
         updating=busy=true;cancel=help=regen=false;updateTag=supportStatus="";
@@ -129,7 +198,7 @@ internal sealed partial class Launcher {
         ThreadPool.QueueUserWorkItem(delegate {
             string outcome="",flag="";
             try{
-                string args=install==""?"--check "+Support.Version:"--stage "+Support.Version+" "+install;
+                string args="--stage "+Support.Version+" "+install;
                 using(var p=Process.Start(RecompLauncher.Worker(args,"updates.py"))){
                     flag=Path.Combine(data,"cancel-"+p.Id);
                     Later(delegate{signal=flag;if(cancel)Stop();});
@@ -152,14 +221,10 @@ internal sealed partial class Launcher {
                 if(quitting){Close();return;}
                 regen=previousTab;help=true;
                 if(cancel)supportStatus="Update cancelled. No installed files changed.";
-                else if(outcome=="CURRENT|"+Support.Version)supportStatus="You’re up to date.";
-                else if(outcome.StartsWith("ERROR|"))supportStatus=outcome.Substring(6);
-                else if(Regex.IsMatch(outcome,@"^NEW\|v\d+\.\d+\.\d+(-rc\d+)?$")){
-                    if(RecompLauncher.Storage==null){
-                        updateTag=outcome.Substring(4);
-                        supportStatus="Choose Install & restart to update, or Back to keep this version.";
-                    }else supportStatus=outcome.Substring(4)+" is available. Update it from your RecompLauncher library.";
-                }else if(install!="" && RecompLauncher.Storage==null && Regex.IsMatch(outcome,@"^READY\|\.update-[a-z0-9_]{8,32}$")){
+                else if(outcome.StartsWith("ERROR|")){
+                    availableTag="";
+                    supportStatus=outcome.Substring(6);
+                }else if(Regex.IsMatch(outcome,@"^READY\|\.update-[a-z0-9_]{8,32}$")){
                     string runner=Path.Combine(root,outcome.Substring(6),"runner");
                     try{
                         var info=new ProcessStartInfo(Path.Combine(runner,"python.exe")){

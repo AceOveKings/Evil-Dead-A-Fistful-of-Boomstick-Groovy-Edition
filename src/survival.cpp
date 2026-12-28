@@ -599,6 +599,15 @@ extern "C" int survival_active() { return run.phase!=Phase::off; }
 // don't advance the Survival clock, so use real playback time there.
 extern "C" int survival_skip_sound(uint32_t event) {
     using game_audio::eventHash;
+    // A single shotgun blast can request five or more overlapping shell
+    // bounces. Keep the first and space only the secondary casing sounds.
+    if (event==eventHash("BULLET_CASE_CONC")) {
+        static thread_local ULONGLONG nextCase=0;
+        const auto now=GetTickCount64();
+        if (now<nextCase) return 1;
+        nextCase=now+100;
+        return 0;
+    }
     if (!inPlay()) {
         if (event!=eventHash("BLOOD_SQUIRTS")) return 0;
         static ULONGLONG nextSpray=0;

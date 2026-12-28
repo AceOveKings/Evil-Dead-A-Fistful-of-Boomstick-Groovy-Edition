@@ -9,11 +9,55 @@ using EvilDead;
 // Exercise the live session without starting a game or opening a browser.
 namespace EvilDead {
 internal sealed partial class Launcher {
+    internal void TestUpdateNotices(){
+        // Complete the same background task as the real launcher, offline.
+        const string newer="NEW|v1.1.0-rc12";
+        ready=true;
+        status="All files verified";
+        FinishLookup("ERROR|Offline");
+        FinishLookup("CURRENT|"+Support.Version);
+        FinishLookup("NEW|v1.0.0-rc7 --apply");
+        if(ShowNotice || busy || help || error!="" || supportStatus!="" || status!="All files verified")
+            throw new Exception("silent update check");
+        PadInput(0);
+        releaseCheck=System.Threading.Tasks.Task.FromResult(newer);
+        PollUpdates();
+        var box=Box(Hit.Notice);
+        if(!ShowNotice || updateTag!="" || selection!=Hit.Primary || busy || help ||
+            At(new Point(box.Left+5,box.Top+5))!=Hit.Notice || box.Top<=Box(Hit.Primary).Bottom || box.Bottom>=630)
+            throw new Exception("update notice layout or focus");
+        PadInput(2);PadInput(0);PadInput(2);PadInput(0);
+        if(selection!=Hit.Notice)throw new Exception("controller notice navigation");
+        PadInput(0x1000);PadInput(0);
+        if(!help || busy || ShowNotice || updateTag!="v1.1.0-rc12" || selection==Hit.Update)
+            throw new Exception("notice must open Help without installing");
+        Back();
+        if(!ShowNotice || busy || help)throw new Exception("defer update");
+
+        // A result arriving with Help open must never change the user's
+        // pending click from a check to an installation.
+        availableTag="";
+        ActivateHit(Hit.Help);
+        FinishLookup(newer);
+        if(updateTag!="")throw new Exception("armed an automatic installation");
+        ActivateHit(Hit.Update);
+        if(!help || busy || updateTag!="v1.1.0-rc12")throw new Exception("review update");
+        Back();
+        settings.UpdateNotices.Value=0;
+        if(ShowNotice)throw new Exception("update notice opt out");
+        ActivateHit(Hit.Help);
+        releaseCheck=System.Threading.Tasks.Task.FromResult(newer);
+        ActivateHit(Hit.Update);
+        PollUpdates();
+        if(!help || busy || updateTag!="v1.1.0-rc12")throw new Exception("manual update check");
+    }
     internal void TestSessionMenu(){
         using(var session=System.Diagnostics.Process.GetCurrentProcess())
         using(var child=new Form()){
             game=session;
             try {
+                FinishLookup("NEW|v1.1.0");
+                if(ShowNotice || help || busy)throw new Exception("interrupted live game");
                 if(IsGameWindow(IntPtr.Zero) || !IsGameWindow(child.Handle))
                     throw new Exception("game window ownership");
                 ActivateHit(Hit.Options);
@@ -241,6 +285,7 @@ class LauncherTests {
         string path=Path.Combine(dir,"EvilDead-Groovy.ini");
         try{
             Reports(dir);
+            using(var notices=new Launcher())notices.TestUpdateNotices();
             using(var session=new Launcher())session.TestSessionMenu();
             GraphicsPresets(path);
             ControllerGlyphs(dir);
@@ -328,6 +373,10 @@ class LauncherTests {
             Check(browser.Selected!=null,"drive list");
             browser.Key(Keys.End);browser.Key(Keys.Home);browser.Key(Keys.Escape);
             Check(closed,"browser exit");
+            cfg=new Settings(true);
+            Check(cfg.UpdateNotices.Value==1,"default update notifications");
+            cfg.UpdateNotices.Step(1);
+            Check(cfg.Commit() && new Settings(true).UpdateNotices.Value==0,"save update notification preference");
             Console.WriteLine("PASS window controls, titles, scaling, settings, mouse, Xbox navigation, browser, remapping and profile preservation");
         } finally {
             if(File.Exists(path))File.Delete(path);

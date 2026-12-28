@@ -62,6 +62,8 @@ internal sealed class Settings {
     static readonly string[] Tracks={"After Midnight","Dearborn","Museum"};
     public readonly Setting[][] Pages;
     public readonly Setting Music,Volume,Track;
+    public readonly Setting UpdateNotices=new Setting("LauncherUpdateNotices","Update notifications",
+        "Check GitHub for new releases when the launcher opens. You choose when to install.",1,OnOff);
     public readonly Setting Prompts=new Setting("ButtonPrompts","Button prompts",
         "Auto follows the active controller. Choose a style if your input software hides the controller type.",
         0,new[]{"Auto","Xbox","PlayStation"});
@@ -217,7 +219,8 @@ internal sealed class Settings {
                 new Setting("SubtitleScale","Subtitle size","Scale in-game subtitles independently of the display resolution.",100,
                     new[]{"75%","100%","125%","150%","175%","200%"},new[]{75,100,125,150,175,200}),
                 new Setting("MiniMap","Mini map","Show a small map during gameplay.",0,OnOff),
-                new Setting("ShowCostumes","Show costumes","Use your selected costume where supported. Unlock progress is unchanged.",1,OnOff)
+                new Setting("ShowCostumes","Show costumes","Use your selected costume where supported. Unlock progress is unchanged.",1,OnOff),
+                UpdateNotices
             }
         };
         int width=ReadNumber("RenderWidth",1920);

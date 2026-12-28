@@ -3,6 +3,11 @@ project(BoomstickRenderingTests LANGUAGES C CXX)
 set(XBOXRECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/xboxrecomp" CACHE PATH "Runtime source")
 enable_testing()
 
+add_executable(campaign_audio campaign_audio.cpp)
+target_compile_features(campaign_audio PRIVATE cxx_std_17)
+target_include_directories(campaign_audio PRIVATE ../src)
+add_test(NAME campaign_audio COMMAND campaign_audio)
+
 add_executable(cheat_codes cheat_codes.cpp)
 target_compile_features(cheat_codes PRIVATE cxx_std_17)
 target_include_directories(cheat_codes PRIVATE ../src)

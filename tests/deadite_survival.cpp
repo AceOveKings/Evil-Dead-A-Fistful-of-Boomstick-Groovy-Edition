@@ -471,6 +471,8 @@ int main() {
     // The same severed limb can emit every frame outside Survival too.
     CHECK(!survival_skip_sound(eventHash("BLOOD_SQUIRTS")));
     CHECK(survival_skip_sound(eventHash("BLOOD_SQUIRTS")));
+    CHECK(!survival_skip_sound(eventHash("BULLET_CASE_CONC")));
+    CHECK(survival_skip_sound(eventHash("BULLET_CASE_CONC")));
     for (int i=0;i<3;++i) {
         CHECK(!survival_skip_sound(eventHash("LIMB_SPLAT")));
         CHECK(!survival_skip_sound(eventHash("CHAINSAW_HIT_BODY")));

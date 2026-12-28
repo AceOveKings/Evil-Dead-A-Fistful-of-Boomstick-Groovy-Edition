@@ -28,7 +28,7 @@ extern "C" int survival_active() { return survival; }
 extern "C" void achievements_boss_rush_clear(unsigned duration,int unscathed) {
     ++rushAwards; lastTime=duration; clean=unscathed;
 }
-void dialogue_audio_tick(bool,bool) {}
+void dialogue_audio_tick(bool,bool,bool) {}
 static std::bitset<achievements::count> awards;
 namespace achievements { std::bitset<count> unlocked() { return awards; } }
 #define REQUIRE(test) do { if (!(test)) { std::fprintf(stderr,"Failed line %d - %s\n",__LINE__,#test); std::exit(1); } } while (0)

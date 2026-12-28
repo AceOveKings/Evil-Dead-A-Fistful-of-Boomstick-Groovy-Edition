@@ -53,11 +53,11 @@ internal static class Art {
         }
     }
     public static void Text(Graphics g,string s, float x,float y,float width,float height,
-                float size, Color c, bool heavy=false, bool center=false, string family=null) {
+                float size, Color c, bool heavy=false, bool center=false, string family=null, bool right=false) {
         using(var f=new Font(family??(heavy?"Segoe UI Semibold":"Segoe UI"),size,FontStyle.Regular,GraphicsUnit.Pixel))
         using(var b=new SolidBrush(c))
         using(var sf=new StringFormat()){
-            sf.Alignment=center?StringAlignment.Center:StringAlignment.Near;
+            sf.Alignment=right?StringAlignment.Far:center?StringAlignment.Center:StringAlignment.Near;
             sf.LineAlignment=StringAlignment.Center;
             sf.Trimming=StringTrimming.EllipsisCharacter;
             sf.FormatFlags=StringFormatFlags.LineLimit;
@@ -309,6 +309,10 @@ internal static class Art {
                 case "check":
                     g.DrawEllipse(p,-9,-9,18,18);
                     g.DrawLines(p,new Point[]{new Point(-4,0),new Point(-1,3),new Point(5,-4)});break;
+                case "download":
+                    g.DrawLine(p,0,-9,0,3);
+                    g.DrawLines(p,new Point[]{new Point(-5,-2),new Point(0,3),new Point(5,-2)});
+                    g.DrawLines(p,new Point[]{new Point(-8,4),new Point(-8,8),new Point(8,8),new Point(8,4)});break;
                 case "help":
                     g.DrawEllipse(p,-9,-9,18,18);
                     Text(g,"?",-12,-13,24,24,14,c,true,true);break;
@@ -343,6 +347,16 @@ internal static class Art {
     public static void Chrome(Graphics g, Rectangle box,string kind,bool hot){
         if (hot)Fill(g,kind=="exit"?RGB(0xa61f19):Fade(Color.White,15),box.X,box.Y,box.Width,box.Height);
         Glyph(g,kind,box.X+box.Width/2,box.Y+box.Height/2,hot?Color.White:Dim);
+    }
+    internal static void UpdateNotice(Graphics g,Rectangle r,string tag,bool hot,bool focus){
+        var gold=RGB(0xf4c17a);
+        Fill(g,hot?RGB(0x3a2e22):RGB(0x211c17),r.X,r.Y,r.Width,r.Height);
+        Fill(g,gold,r.X,r.Y,3,r.Height);
+        Glyph(g,"download",r.X+25,r.Y+r.Height/2,gold);
+        Text(g,"Update available",r.X+46,r.Y-1,155,r.Height,16,Paper,true);
+        Text(g,tag,r.X+184,r.Y-1,r.Width-226,r.Height,14,gold,true,right:true);
+        Glyph(g,"right",r.Right-22,r.Y+r.Height/2,hot?Paper:gold);
+        if(focus)using(var p=new Pen(Paper,2))g.DrawRectangle(p,r);
     }
     public static void Status(Graphics g,string text,bool ready){
         using (var b = new SolidBrush(ready?RGB(0x8bc09b):RGB(0xd3ac69)))g.FillEllipse(b,61,661,7,7);

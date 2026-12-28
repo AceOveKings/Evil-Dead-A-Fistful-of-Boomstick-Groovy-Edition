@@ -1,4 +1,5 @@
 #include "game_audio_options.h"
+#include "campaign_audio.h"
 #include <windows.h>
 #include <dshow.h>
 #include <initguid.h>
@@ -16,6 +17,14 @@
 #include "apu/apu.h"
 extern "C" {
 #include "apu/apu_xaudio2.h"
+#include "kernel/kernel.h"
+}
+
+extern "C" int game_music_stalled(uint32_t track, uint32_t cursor, int blocked) {
+    static thread_local game_audio::MusicProgress progress;
+    const bool stalled = progress.stalled(track, cursor, blocked != 0, GetTickCount64());
+    if (stalled) xbox_log(XBOX_LOG_INFO, "AUDIO", "Music queue recovery cursor=%u", cursor);
+    return stalled;
 }
 
 namespace {
