@@ -385,6 +385,9 @@ def soundtrack(path, lines):
     for at in (3.39,4.52,5.01):
         x=local(.39)
         add(at+HOLD,.048*noise(len(x),23)*np.sin(np.pi*x/.39)**2)
+    # The first sit-up in pose_frame. The movie envelope ducks the cue
+    # under Ash's reaction and fades the echoes before control returns.
+    sound('lake-whisper.wav',2.52+EXTRA,.32)
     sound('ice-step-2.wav',4.65+HOLD,.65)
     sound('ice-step-1.wav',5.09+HOLD,.84)
     # Both cues live on the movie clock. Skipping cannot leave a delayed line

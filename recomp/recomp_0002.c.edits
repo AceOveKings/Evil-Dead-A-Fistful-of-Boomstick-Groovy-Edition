@@ -1,12 +1,13 @@
 @@ 8 -0 +1 @@
 #include "jason_arcade.h"
-@@ 9 -0 +797 @@
+@@ 9 -0 +820 @@
 #include <stdio.h>
 #include <string.h>
 #include "debug_menu.h"
 #include "cheat_codes.h"
 #include "wardrobe_portal.h"
 #include "frontend_settings.h"
+#include "game_audio_options.h"
 #include "remap_icons.h"
 #include "pad_caption.h"
 #include "story_progress.h"
@@ -19,7 +20,7 @@ RECOMP_TLS int recomp_auditioning_ash_quip;
  * association lets its type follow the old row back to its resting size. */
 static uint32_t selection_echo_row[120];
 enum { pause_options, pause_map, pause_extras, pause_quit, pause_count };
-static unsigned main_quit_row, extras_achievements_row, extras_museum_row;
+static unsigned main_cast_row, main_quit_row, extras_achievements_row, extras_museum_row;
 enum { title_none, title_manual_slots, title_start_story, title_start_survival };
 static int title_action;
 static int settings_page, settings_parent, pause_child;
@@ -128,7 +129,7 @@ static unsigned main_plus;
 static void native_caption(unsigned slot,const char *text,float y,float scale);
 static void build_main_rows(void)
 {
-    static const char added_rows[] = "/Quit";
+    const int can_cast = recomp_can_cast_regeneration();
     const char *list = (const char *)XBOX_PTR(MEM32(esp + 8));
     size_t insert=strlen(list);
     unsigned rows=0;
@@ -138,12 +139,20 @@ static void build_main_rows(void)
         ++rows;
     }
     main_plus=story_plus_available();
-    main_quit_row=rows+1+main_plus;
-    extend_frontend_rows(added_rows,sizeof(added_rows),insert,
+    main_cast_row=can_cast ? rows+1+main_plus : 0;
+    main_quit_row=rows+1+main_plus+can_cast;
+    /* The built-in list parser owns eight slots. With New Game+ and
+       Regeneration both available, give Quit its own ninth text object. */
+    const char *added_rows = !can_cast ? "/Quit" :
+                             main_quit_row==8 ? "/Cast Regeneration" : "/Cast Regeneration/Quit";
+    extend_frontend_rows(added_rows,strlen(added_rows)+1,insert,
                          main_plus ? "/Chapter Select/New Game+" : "/Chapter Select");
     /* Leave room below the logo for the enlarged, selected New Game label. */
-    for (unsigned i=0; i<=main_quit_row; ++i)
+    for (unsigned i=0; i<=main_quit_row && i<8; ++i)
         MEMF(0x1633FEC + 0x84*i) += .058f;
+    if (main_quit_row==8)
+        native_caption(0x10+main_quit_row,"Quit",
+                       2*MEMF(0x1633FEC+0x84*7)-MEMF(0x1633FEC+0x84*6),.034f);
 }
 
 /* The added pages use the same text objects, cursor, sounds and transitions as
@@ -405,6 +414,14 @@ static void survival_stage_captions(unsigned stage)
     native_caption(27,caption[0] ? caption : " ",.929f,.025f);
 }
 
+static void chapter_captions(unsigned chapter)
+{
+    char local[56], total[56];
+    story_chapter_progress(chapter,local,total,sizeof(local));
+    native_caption(29,local,.838f,.027f);
+    native_caption(settings_note_slot,total,.882f,.0245f);
+}
+
 static void build_settings_captions(void)
 {
     if (settings_page < SETTINGS_REMAP) return;
@@ -438,7 +455,10 @@ static void build_settings_captions(void)
         return;
     }
     const char *note = page_notice;
-    if (!note && settings_page==SETTINGS_CHAPTERS) note="Replay a chapter from the beginning";
+    if (!note && settings_page==SETTINGS_CHAPTERS) {
+        chapter_captions(setting_at(settings_page,MEM8(0x1634C02)));
+        return;
+    }
     if (!note && settings_page==SETTINGS_CONTINUE) note=story_recovery_name(MEM8(0x1634C02));
     if (settings_page==SETTINGS_NEW_PLUS) {
         story_loadout_caption(caption,sizeof(caption));
@@ -549,6 +569,7 @@ static void position_settings_row(unsigned index)
         settings_page == SETTINGS_SURVIVAL_RESULTS || settings_page == SETTINGS_END_SURVIVAL ? .710f+.055f*index :
         settings_page == SETTINGS_BOSS_RUSH ? .675f+.060f*index :
         settings_page == SETTINGS_RUSH_RESULTS ? .742f+.060f*index :
+        settings_page == SETTINGS_CHAPTERS ? .620f + (index - (page_count()-1)*.5f)*.047f :
         settings_page == SETTINGS_BINDINGS ? .516f + .048f * index :
         settings_page >= SETTINGS_REMAP ? .645f + (index - (page_count()-1)*.5f) * .051f :
         0.405f + 0.066f * index;
@@ -626,6 +647,8 @@ static void settings_tick(void)
     if (selected >= (unsigned)page_count()) return;
     if (settings_page==SETTINGS_SURVIVAL && selected!=previous)
         survival_stage_captions(setting_at(settings_page,selected));
+    if (settings_page==SETTINGS_CHAPTERS && selected!=previous)
+        chapter_captions(setting_at(settings_page,selected));
     if (settings_page==SETTINGS_CONTINUE && selected!=previous) {
         const char *chapter=story_recovery_name(selected);
         native_caption(settings_note_slot,chapter ? chapter : "Choose a save slot",.872f,.025f);
@@ -1077,9 +1100,10 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     SET_LO16(edx, MEM32(esp + 0x30) == 26 ? settings_bar_level : ZX8(MEM8(0x163C6F9)));
 @@ 13916 -0 +1 @@
     if (frontend_input_ready(eax)) goto loc_0004BECA;
-@@ 13935 -0 +21 @@
+@@ 13935 -0 +22 @@
     {
         update_native_footer(eax);
+        if (eax==8 && recomp_cast_pending()) goto loc_0004EAD2;
         if (settings_page && settings_parent == (int)eax) {
             g_ebp = g_seh_ebp = ebp;
             settings_tick();
@@ -1101,13 +1125,17 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     }
 @@ 14944 -1 +1 @@
     PUSH32(esp, main_quit_row + 1);
-@@ 14960 -0 +12 @@
+@@ 14960 -0 +16 @@
     if (main_plus && MEM8(0x1634C02)==main_plus_row) {
         settings_open(SETTINGS_NEW_PLUS,0);
         goto loc_0004D4CC;
     }
     if (MEM8(0x1634C02)==main_chapters_row || (MEM8(0x1634C02)==main_continue_row && story_recovery_count())) {
         settings_open(MEM8(0x1634C02)==main_continue_row ? SETTINGS_CONTINUE : SETTINGS_CHAPTERS,0);
+        goto loc_0004D4CC;
+    }
+    if (main_cast_row && MEM8(0x1634C02) == main_cast_row) {
+        recomp_cast_regeneration();
         goto loc_0004D4CC;
     }
     if (MEM8(0x1634C02) == main_quit_row) {
@@ -1118,7 +1146,7 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     if (eax>main_chapters_row) eax-=1+main_plus; /* Retail Options and Extras keep their native actions. */
 @@ 15648 -1 +1 @@
     PUSH32(esp, arcade_rows);
-@@ 15679 -0 +15 @@
+@@ 15679 -0 +17 @@
     if (MEM8(0x1634C02)==survival_row) {
         recomp_jason_arcade=0;
         settings_open(SETTINGS_SURVIVAL,0);
@@ -1131,6 +1159,8 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     }
     recomp_jason_arcade = MEM8(0x1634C02) == 6 && recomp_jason_available();
     if (recomp_jason_arcade) {
+        unsigned volume=MEM8(0x163C6F8);
+        game_audio_lake_select(volume>=254 ? 1.f : volume/254.f);
         MEM8(0x1634C02) = 0;
         goto loc_0004CCE8;
     }
@@ -1284,9 +1314,10 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     SET_LO16(edx, MEM32(esp + 0x30) == 26 ? settings_bar_level : ZX8(MEM8(0x163C6F9)));
 @@ 21427 -0 +1 @@
     if (frontend_input_ready(eax)) goto loc_0004BECA;
-@@ 21446 -0 +21 @@
+@@ 21446 -0 +22 @@
     {
         update_native_footer(eax);
+        if (eax==8 && recomp_cast_pending()) goto loc_0004EAD2;
         if (settings_page && settings_parent == (int)eax) {
             g_ebp = g_seh_ebp = ebp;
             settings_tick();
@@ -1308,13 +1339,17 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     }
 @@ 22455 -1 +1 @@
     PUSH32(esp, main_quit_row + 1);
-@@ 22471 -0 +12 @@
+@@ 22471 -0 +16 @@
     if (main_plus && MEM8(0x1634C02)==main_plus_row) {
         settings_open(SETTINGS_NEW_PLUS,0);
         goto loc_0004D4CC;
     }
     if (MEM8(0x1634C02)==main_chapters_row || (MEM8(0x1634C02)==main_continue_row && story_recovery_count())) {
         settings_open(MEM8(0x1634C02)==main_continue_row ? SETTINGS_CONTINUE : SETTINGS_CHAPTERS,0);
+        goto loc_0004D4CC;
+    }
+    if (main_cast_row && MEM8(0x1634C02) == main_cast_row) {
+        recomp_cast_regeneration();
         goto loc_0004D4CC;
     }
     if (MEM8(0x1634C02) == main_quit_row) {
@@ -1325,7 +1360,7 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     if (eax>main_chapters_row) eax-=1+main_plus; /* Retail Options and Extras keep their native actions. */
 @@ 23159 -1 +1 @@
     PUSH32(esp, arcade_rows);
-@@ 23190 -0 +15 @@
+@@ 23190 -0 +17 @@
     if (MEM8(0x1634C02)==survival_row) {
         recomp_jason_arcade=0;
         settings_open(SETTINGS_SURVIVAL,0);
@@ -1338,6 +1373,8 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     }
     recomp_jason_arcade = MEM8(0x1634C02) == 6 && recomp_jason_available();
     if (recomp_jason_arcade) {
+        unsigned volume=MEM8(0x163C6F8);
+        game_audio_lake_select(volume>=254 ? 1.f : volume/254.f);
         MEM8(0x1634C02) = 0;
         goto loc_0004CCE8;
     }
@@ -1595,6 +1632,10 @@ extern void recomp_reset_level_clock(void);
     if (story_duplicate_weapon(edi, MEM16(esi + 0xA6))) goto loc_00057A31;
 @@ 49761 -0 +1 @@
     if (survival_is_drop(esi-76) && survival_cast_boost(edi)) goto loc_00057AFE;
+@@ 49912 -0 +1 @@
+    story_vessel_collected(302);
+@@ 49963 -0 +1 @@
+    story_vessel_collected(372);
 @@ 50203 -1 +2 @@
     eax = story_quest_item(MEM32(esp + 4));
     if (eax==0xFFFFu) goto loc_00057E91;

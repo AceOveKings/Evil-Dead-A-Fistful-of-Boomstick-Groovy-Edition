@@ -9,6 +9,8 @@ enum { STORY_SAVE_CAPACITY = 0xf000 };
 void story_init(const wchar_t *profile);
 unsigned story_chapter_count(void);
 const char *story_chapter_name(unsigned index);
+void story_vessel_collected(unsigned item);
+void story_chapter_progress(unsigned index, char *chapter, char *total, size_t length);
 unsigned story_recovery_count(void);
 const char *story_recovery_name(unsigned index);
 const char *story_recovery_label(unsigned index);

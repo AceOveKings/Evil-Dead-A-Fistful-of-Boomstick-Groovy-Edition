@@ -15,7 +15,7 @@ media/s-mart.png media/groovy-menu.png media/dearborn-map-paper.png media/achiev
 media/costumes/ashley-voice.akv media/costumes/jason-mask-shell.obj media/costumes/sword-slash.wav
 media/costumes/equip/ashley.wav media/costumes/equip/vortex-ashley.wav
 media/costumes/equip/vortex-caught-ashley.wav media/costumes/equip/vortex-open.wav
-media/crystal-lake/jason-face.png media/crystal-lake/jason-materials.png
+media/crystal-lake/jason-face.png media/crystal-lake/jason-materials.png media/crystal-lake/lake-whisper.wav
 third_party/rcheevos/LICENSE third_party/xboxrecomp/LICENSE third_party/xboxrecomp/NOTICE
 third_party/xboxrecomp/CONTRIBUTORS.md third_party/xboxrecomp/LICENSES/README.md
 third_party/xboxrecomp/LICENSES/LGPL-2.1.txt third_party/xboxrecomp/tools/recomp/data/win32_api_names.txt

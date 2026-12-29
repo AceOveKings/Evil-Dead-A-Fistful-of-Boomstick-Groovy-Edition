@@ -12,6 +12,7 @@ std::vector<int16_t> game_audio_load_effect(const char *path);
 void game_audio_init_achievement();
 void game_audio_play_achievement(float effectsVolume);
 void game_audio_init_wardrobe();
+void game_audio_cast_regeneration(float effectsVolume);
 void game_audio_page_turn(float effectsVolume);
 void game_audio_take_page(AshCostume costume, bool legendary, float effectsVolume);
 void game_audio_museum_recollection(unsigned id, float effectsVolume);
@@ -30,6 +31,7 @@ void game_audio_scene_gain(unsigned level);
 extern "C" {
 #endif
 struct IGraphBuilder;
+void game_audio_lake_select(float effectsVolume);
 void game_audio_lake_victory(int afterLightning, float effectsVolume);
 void game_audio_prepare_movie(struct IGraphBuilder *graph);
 long game_audio_movie_volume(void);

@@ -129,7 +129,9 @@ static void testRush(const fs::path &root) {
     start();
     REQUIRE(!boss_rush_leave() && !boss_rush_take_results()); // Pause / Quit
     auto finish=[&](int ticks,bool injury,bool assisted) {
+        mem(0x16379ac)=1; // leave a completed Arcade round via No on Retry
         start();
+        REQUIRE(mem(0x16379ac)==0);
         const unsigned seq[]={4,8,10}, stage[]={4,7,9};
         for (unsigned i=0;i<3;++i) {
             REQUIRE(mem(0x160f64)==seq[i] && mem(0x163c6dc)==10+i && !mem(0x16d930));
@@ -155,7 +157,8 @@ static void testRush(const fs::path &root) {
             mem(0x1609e20)=1; boss_rush_tick(1,1,0,800); mem(0x1609e20)=0;
             mem(0x163d21c)=1; boss_rush_tick(1,1,0,800); mem(0x163d21c)=0;
             boss_rush_tick(1,0,0,800);
-            for (int j=0;j<ticks;++j) boss_rush_tick(.5f,1,assisted && i==1,800);
+            const bool timed=ticks>=0 || i!=1;
+            for (int j=0;j<std::abs(ticks);++j) boss_rush_tick(.5f,timed,assisted && i==1,800);
             if (injury && !i) {
                 REQUIRE(boss_rush_damage(50)==75);
                 mem<int16_t>(actor+0x110)=725;
@@ -181,6 +184,14 @@ static void testRush(const fs::path &root) {
     REQUIRE(rushAwards==2 && clean && lastTime==600 && contents(record)==best);
     finish(30,false,true);
     REQUIRE(rushAwards==2 && contents(record)==best);
+    finish(0,false,false);
+    REQUIRE(rushAwards==3 && !lastTime && !clean && contents(record)==best);
+    boss_rush_caption(0,line,sizeof(line));
+    REQUIRE(strstr(line,"--:--.--"));
+    finish(-30,false,false); // a single missed split also disqualifies a time
+    REQUIRE(rushAwards==4 && !lastTime && contents(record)==best);
+    boss_rush_caption(3,line,sizeof(line));
+    REQUIRE(strstr(line,"--:--.--"));
     REQUIRE(story_chapter_count()==reached && contents(story/"checkpoint.dat")==checkpoint);
     REQUIRE(contents(story/"new-game-plus.dat")==original && !fs::exists(story/"chapter-4.entry"));
     REQUIRE(boss_rush_damage(20)==20 && !boss_rush_clear(9));
@@ -227,10 +238,87 @@ static void testSkip() {
     }
     mem(0x16d5d0)=0;
 }
+static void testVessels(const fs::path &root) {
+    REQUIRE(fs::create_directory(root));
+    const auto story=root/"Story", record=story/"vessels.dat";
+    story_init(root.c_str());
+    char chapter[56], total[56];
+    auto check=[&](unsigned index,const char *first,const char *second) {
+        story_chapter_progress(index,chapter,total,sizeof(chapter));
+        REQUIRE(strstr(chapter,first) && strstr(total,second));
+    };
+    mem(0x16379ac)=1;
+    level(2,1);
+    REQUIRE(!mem(0x16379ac));
+    check(0,"No vessels","0 of 8");
+    check(1,"Missing","0 percent");
+    story_vessel_collected(370); // ordinary first aid
+    survival=1;
+    story_vessel_collected(302);
+    survival=0;
+    mem(0x165a08c)=1;
+    story_vessel_collected(372);
+    mem(0x165a08c)=0;
+    check(1,"Missing","0 of 8");
+    story_vessel_collected(302);
+    auto once=contents(record);
+    story_vessel_collected(302);
+    REQUIRE(once==contents(record));
+    check(1,"Health vessel   Found","50 percent");
+    check(1,"Mana vessel   Missing","1 of 8");
+    level(3,2); story_vessel_collected(372);
+    level(4,10); story_vessel_collected(302);
+    level(6,3); story_vessel_collected(302);
+    level(7,4); story_vessel_collected(372);
+    level(9,5);
+    mem<float>(0x16041c4)=200.f;
+    story_vessel_collected(372);
+    check(7,"No vessels","4 of 8");
+    story_init(root.c_str());
+    check(1,"Health vessel   Found","4 of 8");
+    check(2,"Mana vessel   Found","50 percent");
+    check(4,"Health vessel   Found","50 percent");
+    check(5,"Mana vessel   Found","50 percent");
+    REQUIRE(story_request_chapter(1) && story_begin_requested());
+    story_level_started();
+    story_vessel_collected(372);
+    check(1,"Mana vessel   Found","100 percent");
+    check(1,"Health vessel   Found","5 of 8");
+    // Legacy Downtown world. The health pickup remains. The mana vessel
+    // is gone and the meter is larger. A corrupt record is never trusted.
+    auto world=packet(2,true);
+    writeWord(world,0x434,1);
+    writeWord(world,0x448,302);
+    writeWord(world,0x42c,800);
+    const float capacity=120.f;
+    memcpy(world.data()+0x5d4,&capacity,4);
+    checksum(world);
+    std::ofstream(record,std::ios::binary)<<"bad";
+    const auto slots=root/"UDATA"/"5451000b"/"test";
+    REQUIRE(fs::create_directories(slots));
+    auto save=[&] {
+        std::ofstream(slots/"SAVEDGAME.DAT",std::ios::binary).write(
+            reinterpret_cast<const char *>(world.data()),world.size());
+        story_init(root.c_str());
+    };
+    save();
+    check(1,"Health vessel   Missing","50 percent");
+    check(1,"Mana vessel   Found","1 of 8");
+    check(2,"Unknown","Older save");
+    writeWord(world,0x434,0xffffffff);
+    writeWord(world,0x42c,1600);
+    checksum(world);
+    save();
+    check(1,"Missing","1 of 8");
+    REQUIRE(!story_begin_requested()); // Leave Chapter Select before the normal campaign tests.
+    fs::remove_all(root);
+    guest.fill(0);
+}
 int main() {
     const auto root=fs::temp_directory_path()/("ed-ngplus-"+std::to_string(GetCurrentProcessId()));
     REQUIRE(fs::create_directory(root));
     const auto story=root/"Story";
+    testVessels(root/"collection");
     story_init(root.c_str());
     REQUIRE(!story_plus_available() && !story_request_plus() && !boss_rush_request());
     char name[60]="Dearborn Outskirts";
@@ -349,8 +437,8 @@ int main() {
     REQUIRE(story_plus_available() && story_request_plus() && !story_begin_requested());
     level(1,0);
     REQUIRE(gear(7) && gear(25) && spell(11) && !gear(4) && !gear(15));
-    for (const char *name:{"new-game-plus.dat","checkpoint.dat","plus-checkpoint.dat","chapters.dat"})
+    for (const char *name:{"new-game-plus.dat","checkpoint.dat","plus-checkpoint.dat","chapters.dat","vessels.dat"})
         fs::remove(story/name);
     fs::remove(story); fs::remove(root);
-    std::puts("New Game+, Boss Rush, inventory and save isolation passed.");
+    std::puts("New Game+, Boss Rush, vessel tracking, inventory and save isolation passed.");
 }

@@ -1,5 +1,6 @@
 #include "game_audio_options.h"
 #include "campaign_audio.h"
+#include "cast_effects.h"
 #include <windows.h>
 #include <dshow.h>
 #include <initguid.h>
@@ -128,14 +129,14 @@ void game_audio_init_wardrobe() {
 }
 
 namespace {
-void playWardrobeCue(int channel, const std::vector<int16_t> &cue, float gain, unsigned rate = 24000) {
+void playWardrobeCue(int channel, const std::vector<int16_t> &cue, float gain, unsigned rate = 24000, unsigned channels = 1) {
     if (channel < 0 || cue.empty()) return;
     apu_mixer_stop(channel);
     if (gain <= 0.f) return;
     auto *voice = apu_mixer_get_voice(channel);
     voice->pcm_data = cue.data();
     voice->pcm_bytes = static_cast<uint32_t>(cue.size()*sizeof(int16_t));
-    voice->num_channels = 1;
+    voice->num_channels = channels;
     voice->sample_rate = rate;
     voice->volume = gain;
     apu_mixer_set_position(channel,0);
@@ -207,6 +208,83 @@ CrownAudio &crownAudio() {
     static CrownAudio audio;
     return audio;
 }
+}
+
+// Recreate the two-attempt miscast from the player's own U.S. sound bank.
+// The second SPELL_FAIL starts under the fading end of the first attempt.
+static std::vector<int16_t> castDialogue() {
+    std::ifstream header("game/Audio/Level5/La_XB.sbh",std::ios::binary);
+    std::ifstream bank("game/Audio/Level5/La_XB.sbk",std::ios::binary);
+    constexpr unsigned block=72, frames=64, bytes=170640, count=bytes/block*frames;
+    constexpr unsigned fade=55456, restart=62336, end=71264; // 1.733, 1.948, 2.227 s
+    static_assert((count+restart)*1000u==32000u*miscast::durationMs);
+    std::vector<uint8_t> data(bytes);
+    std::vector<int16_t> pcm(count*2);
+    std::vector<double> mix((count+restart)*2);
+    for (unsigned i=0;i<2;++i) {
+        uint32_t row[23];
+        if (!header.seekg(16+(188+i)*sizeof row).read(reinterpret_cast<char*>(row),sizeof row) ||
+            row[5]!=0x20069 || row[6]!=32000 || row[8]!=0x40048 || row[11]!=bytes ||
+            !bank.seekg(row[10]).read(reinterpret_cast<char*>(data.data()),bytes)) return {};
+        for (unsigned j=0;j<bytes/block;++j)
+            apu_decode_stereo_block(pcm.data()+j*frames*2,data.data()+j*block);
+        for (unsigned j=0;j<(i ? count : end);++j) {
+            double gain=1;
+            if (!i && j>=fade)
+                gain=std::pow(.5+.5*std::cos(3.141592653589793*(j-fade)/(end-fade-1)),1.38);
+            for (unsigned ch=0;ch<2;++ch)
+                mix[2*(i*restart+j)+ch]+=pcm[2*j+ch]*gain;
+        }
+    }
+    double peak=1;
+    for (double x:mix) peak=std::max(peak,std::abs(x));
+    pcm.resize(mix.size());
+    for (size_t i=0;i<mix.size();++i) pcm[i]=int16_t(std::lround(mix[i]*30000/peak));
+    return pcm;
+}
+
+// SPELL_LIGHTNING uses the mono variant of the same Xbox ADPCM format.
+// Route a separate, quiet effects track through the spare portal channel.
+static std::vector<int16_t> castLightning() {
+    constexpr unsigned rate=44100, bytes=103968;
+    std::ifstream header("game/Audio/Level5/La_XB.sbh",std::ios::binary);
+    std::ifstream bank("game/Audio/Level5/La_XB.sbk",std::ios::binary);
+    uint32_t row[23];
+    std::vector<uint8_t> data(bytes);
+    if (!header.seekg(16+200*sizeof row).read(reinterpret_cast<char*>(row),sizeof row) ||
+        row[5]!=0x10069 || row[6]!=rate || row[8]!=0x40024 || row[11]!=bytes ||
+        !bank.seekg(row[10]).read(reinterpret_cast<char*>(data.data()),bytes)) return {};
+    std::vector<int16_t> zap(bytes/36*64);
+    for (unsigned i=0;i<bytes/36;++i) {
+        // Interleave the predictor and eight data words with a silent right channel.
+        uint8_t block[72]{};
+        for (unsigned j=0;j<9;++j) std::memcpy(block+8*j,data.data()+36*i+4*j,4);
+        int16_t stereo[128];
+        apu_decode_stereo_block(stereo,block);
+        for (unsigned j=0;j<64;++j) zap[64*i+j]=stereo[j*2];
+    }
+    std::vector<int16_t> track(rate*miscast::durationMs/1000);
+    for (const auto &strike:miscast::strikes) {
+        unsigned start=rate*strike.ms/1000;
+        for (unsigned i=0;i<rate*4/5 && i+start<track.size();++i) {
+            float fade=1-i/(rate*.8f);
+            track[start+i]+=int16_t(zap[i]*strike.strength*.75f*fade*fade);
+        }
+    }
+    return track;
+}
+
+void game_audio_cast_regeneration(float effectsVolume) {
+    static const auto line=castDialogue();
+    static const auto lightning=castLightning();
+    playWardrobeCue(wardrobeVoice,line,.55f*effectsVolume,32000,2);
+    playWardrobeCue(vortexVoice,lightning,.15f*effectsVolume,44100);
+}
+
+extern "C" void game_audio_lake_select(float effectsVolume) {
+    // Play once on menu confirmation. The films carry their own timed cues.
+    static const auto whisper=game_audio_load_effect("media/crystal-lake/lake-whisper.wav");
+    playWardrobeCue(vortexVoice,whisper,.32f*effectsVolume);
 }
 
 void game_audio_museum_door(float effectsVolume) {

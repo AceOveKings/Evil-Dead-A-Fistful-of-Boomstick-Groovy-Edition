@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bitset>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -192,6 +193,80 @@ size_t spellOffset(const void *packet,unsigned size) {
     end=missions+8+uint64_t(word(packet,size_t(missions)))*12+uint64_t(word(packet,size_t(missions)+4))*92;
     uint64_t spells=align16(end);
     return spells+0x3c<=size ? size_t(spells) : 0;
+}
+// A profile checklist, independent of the loadout in any one save. Each
+// EDMap2..5 has one of each. Chapter Select can supply higher starting
+// meters, so only the pickup callbacks can add a new find during play.
+namespace vessels {
+constexpr unsigned health=302, mana=372;
+constexpr unsigned all=0xff, version=0x31534556; // VES1
+constexpr auto file=L"vessels.dat";
+unsigned found=0, unknown=0;
+unsigned mask(int chapter) {
+    if (chapter<0 || unsigned(chapter)>=chapterCount) return 0;
+    const unsigned map=chapters[chapter].map;
+    return map>=1 && map<=4 ? 3u<<(2*(map-1)) : 0;
+}
+unsigned flag(unsigned item,unsigned pair) {
+    if (item==health) return pair&0x55;
+    if (item==mana) return pair&0xaa;
+    return 0;
+}
+void store() {
+    unsigned record[]={version,found,unknown,0};
+    record[3]=fingerprint(reinterpret_cast<const unsigned char *>(record),12);
+    if (!writeFile(file,record,sizeof(record)))
+        fprintf(stderr,"[STORY] Could not save the vessel checklist.\n");
+}
+struct History {
+    unsigned collected=0, present=0;
+    void inspect(const Bytes &packet);
+};
+void load(const History &history) {
+    found=unknown=0;
+    Bytes data;
+    bool valid=false;
+    if (readFile(folder+file,data) && data.size()==16 && word(data.data(),0)==version &&
+        word(data.data(),12)==fingerprint(data.data(),12)) {
+        const unsigned saved=word(data.data(),4), uncertain=word(data.data(),8);
+        if (!((saved|uncertain)&~all) && !(saved&uncertain)) {
+            found=saved;
+            unknown=uncertain;
+            valid=true;
+        }
+    }
+    if (!valid) for (unsigned i=0;i<reached;++i) unknown|=mask(i);
+    if (!valid || (history.collected&~found) || (unknown&history.present)) {
+        found|=history.collected;
+        unknown&=~(history.present|found);
+        store();
+    }
+}
+// Pre-checklist world saves contain the remaining pickups (0x78760).
+// Entry loadouts have no collection history. Never infer a find from a
+// later map's equipment, an empty table or an incomplete save.
+void History::inspect(const Bytes &packet) {
+    if (packet.empty()) return;
+    const auto *p=packet.data();
+    const unsigned size=validPacket(p,packet.size());
+    if (!size || !(word(p,12)&1)) return;
+    const unsigned pair=mask(indexOf(word(p,8)));
+    const size_t spells=spellOffset(p,size);
+    if (!pair || !spells) return;
+    const unsigned count=word(p,0x434);
+    // The serializer writes 44-byte objects, then actors, then pickups.
+    const uint64_t start=0x444+uint64_t(word(p,0x438))*44+uint64_t(word(p,0x430))*36;
+    if (!count || count>100 || start+32*count>size) return;
+    unsigned left=0;
+    for (unsigned i=0;i<count;++i)
+        left|=flag(word(p,size_t(start)+32*i+4)&0xffff,pair);
+    float maxMana;
+    memcpy(&maxMana,p+spells+4,sizeof(maxMana));
+    const unsigned maxHealth=word(p,0x42c)&0xffff;
+    if (maxHealth>=1000 && maxHealth<=1600) collected|=flag(health,pair)&~left;
+    if (maxMana>=120.f && maxMana<=200.f) collected|=flag(mana,pair)&~left;
+    present|=left;
+}
 }
 // The clear record contains no world state, journal, inventory items or actor data.
 // Native slots and checkpoints contain the playable loadout as usual. Two unused
@@ -409,6 +484,16 @@ void queue() {
     run.phase=Phase::queued;
 }
 unsigned timeNow() { return unsigned(std::min(double(maxTime),run.elapsed*100+.5)); }
+// A verified clear still counts if the clock failed. Never use an
+// incomplete set of splits for a personal best or a timed achievement.
+unsigned rankedTime() {
+    unsigned previous=0;
+    for (unsigned split:run.split) {
+        if (split<=previous || split>=maxTime) return 0;
+        previous=split;
+    }
+    return previous;
+}
 unsigned player() {
     const unsigned ash=ashBody();
     return ash ? ash : ram<unsigned>(0x1619bdc);
@@ -549,13 +634,13 @@ extern "C" int boss_rush_leave() {
     const bool advance=ram<unsigned>(0x16d930)!=0;
     ram<unsigned>(0x16d930)=0;
     if (advance && run.phase==Phase::cleared) {
-        const unsigned total=timeNow();
-        run.split[run.index]=total;
+        run.split[run.index]=timeNow();
         if (++run.index<count) {
             queue();
             return story_begin_requested();
         }
-        if (!run.assisted && total && total<maxTime && (!bestTime || total<bestTime)) {
+        const unsigned total=rankedTime();
+        if (!run.assisted && total && (!bestTime || total<bestTime)) {
             unsigned record[]={0x31525342,total,0};
             record[2]=fingerprint(reinterpret_cast<const unsigned char *>(record),8);
             if (writeFile(bestFile,record,sizeof(record))) {
@@ -563,7 +648,7 @@ extern "C" int boss_rush_leave() {
                 run.record=true;
             }
         }
-        if (!run.assisted && total) achievements_boss_rush_clear(total,!run.hurt);
+        if (!run.assisted) achievements_boss_rush_clear(total,total!=0 && !run.hurt);
         run.results=true;
     } else if (run.phase==Phase::defeated) run.results=true;
     run.phase=Phase::idle;
@@ -583,7 +668,8 @@ extern "C" void boss_rush_caption(unsigned line,char *text,size_t length) {
     if (!length) return;
     text[0]=0;
     auto timed=[&](const char *label,unsigned t) {
-        snprintf(text,length,"%s   %02u:%02u.%02u",label,t/6000,t/100%60,t%100);
+        if (t) snprintf(text,length,"%s   %02u:%02u.%02u",label,t/6000,t/100%60,t%100);
+        else snprintf(text,length,"%s   --:--.--",label);
     };
     if (run.index<count) {
         if (line==1) snprintf(text,length,"Fell to %s",names[run.index]);
@@ -592,7 +678,7 @@ extern "C" void boss_rush_caption(unsigned line,char *text,size_t length) {
     } else if (line<count) {
         timed(names[line],run.split[line]-(line ? run.split[line-1] : 0));
     } else if (line==count) {
-        timed(run.assisted ? "Assisted time" : "Total time",timeNow());
+        timed(run.assisted ? "Assisted time" : "Total time",rankedTime());
     } else if (line==4) {
         if (run.record) snprintf(text,length,"New personal best!");
         else if (bestTime) timed("Personal best",bestTime);
@@ -729,6 +815,7 @@ extern "C" void story_init(const wchar_t *profile) {
     unsigned known=reached;
     Bytes ending;
     for (unsigned i=0;i<chapterCount;++i) if (clears[i]) known=std::max(known,std::min(chapterCount,i+2));
+    vessels::History history;
     std::wstring slots=std::wstring(profile)+L"\\UDATA\\5451000b\\";
     WIN32_FIND_DATAW item{};
     HANDLE cursor=FindFirstFileW((slots+L"*").c_str(),&item);
@@ -737,6 +824,7 @@ extern "C" void story_init(const wchar_t *profile) {
             if (!(item.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY) || item.cFileName[0]==L'.') continue;
             const std::wstring path=slots+item.cFileName+L"\\SAVEDGAME.DAT";
             if (!readFile(path,data) || !validPacket(data.data(),data.size())) continue;
+            history.inspect(data);
             if (plus::tagged(data)) continue;
             auto sequence=word(data.data(),8);
             if (sequence==11 && spellOffset(data.data(),word(data.data(),0))) ending=data;
@@ -758,7 +846,39 @@ extern "C" void story_init(const wchar_t *profile) {
     if (readRecord(L"checkpoint.dat",recovery,true))
         known=std::max(known,unsigned(indexOf(word(recovery.data(),8))+1));
     plus::initialize(clears,ending);
+    history.inspect(recovery);
+    history.inspect(plus::checkpoint);
     learn(known);
+    vessels::load(history);
+}
+extern "C" void story_vessel_collected(unsigned item) {
+    if (active<0 || active!=currentChapter() || museumActive || boss_rush_active() || survival_active()) return;
+    const unsigned bit=vessels::flag(item,vessels::mask(active));
+    if (!bit || (vessels::found&bit)) return;
+    vessels::found|=bit;
+    vessels::unknown&=~bit;
+    vessels::store();
+}
+extern "C" void story_chapter_progress(unsigned index,char *chapter,char *total,size_t length) {
+    using namespace vessels;
+    if (!length) return;
+    chapter[0]=total[0]=0;
+    if (index>=reached) return;
+    const unsigned pair=mask(index);
+    const unsigned count=unsigned(std::bitset<8>(found).count());
+    auto status=[&](unsigned item) {
+        const unsigned bit=flag(item,pair);
+        return found&bit ? "Found" : unknown&bit ? "Unknown" : "Missing";
+    };
+    if (pair)
+        snprintf(chapter,length,"Health vessel   %s      Mana vessel   %s",status(health),status(mana));
+    else snprintf(chapter,length,"No vessels in this chapter");
+    if (unknown&pair)
+        snprintf(total,length,"Older save     Vessels recorded   %u of 8",count);
+    else if (pair)
+        snprintf(total,length,"Chapter   %u percent     Total   %u of 8",
+                 unsigned(std::bitset<8>(found&pair).count())*50,count);
+    else snprintf(total,length,"Vessels recorded   %u of 8",count);
 }
 extern "C" unsigned story_chapter_count() { return reached; }
 extern "C" const char *story_chapter_name(unsigned index) { return index<reached ? chapters[index].name : ""; }
@@ -890,6 +1010,10 @@ extern "C" void story_world_restored() {
 }
 extern "C" void story_level_started() {
     arrivalActor=0;
+    // Declining an Arcade retry leaves the results flag set through the
+    // area picker. A fresh level owns its controls again, even when the
+    // frontend goes straight to another mode without a pause/resume.
+    ram<unsigned>(0x16379ac)=0;
     // Tours use the native level loader but never advance chapters or arm a checkpoint.
     active=(museumActive || boss_rush_active()) ? -1 : currentChapter();
     if (rush::run.phase==rush::Phase::fighting && !rush::run.placed) rush::loadout();

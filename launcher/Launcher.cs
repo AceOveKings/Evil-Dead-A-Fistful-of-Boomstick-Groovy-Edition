@@ -12,7 +12,7 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Evil Dead Launcher")]
 [assembly: AssemblyDescription("Offline launcher for A Fistful of Boomstick")]
-[assembly: AssemblyVersion("1.0.0.8")]
+[assembly: AssemblyVersion("1.0.0.9")]
 
 namespace EvilDead {
 internal sealed partial class Launcher : Form {
@@ -659,10 +659,24 @@ internal sealed partial class Launcher : Form {
             selection=help?Hit.Dismiss:regen?Hit.Regeneration:Hit.Primary;keys=true;
         }
     }
+    // On a successful menu switch, wait for the Regeneration session too.
+    // A regular Quit (or a closed destination) has no corresponding mutex.
+    Mutex castSession;
+    bool WaitingForRegeneration(){
+        if(castSession==null && !Mutex.TryOpenExisting(@"Local\GroovyEdition.Regeneration."+game.Id,out castSession))
+            return false;
+        try {if(!castSession.WaitOne(0))return true;}
+        catch(AbandonedMutexException){ /* destination launcher closed */ }
+        castSession.ReleaseMutex();
+        castSession.Dispose();
+        castSession=null;
+        return false;
+    }
     void Poll(){
         PollUpdates();
         if(music.Failed!=musicError){musicError=music.Failed;Invalidate();}
         if(game!=null && game.HasExited){
+            if(WaitingForRegeneration())return;
             gameExitCode=game.ExitCode;
             game.Dispose();game=null;gameWindow=IntPtr.Zero;prev=-1;
             if(playOnly){Close();Application.ExitThread();return;}

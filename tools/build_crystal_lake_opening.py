@@ -476,6 +476,9 @@ def soundtrack(path,outfit="original"):
             recorded(start,f'{surface}-step-{i%3+1}.wav',.23 if surface=='wood' else .20,-side*.12)
     for start,speed,vol in ((6.94,1.08,.23),(7.52,.91,.29),(8.46,1.20,.39)):
         recorded(start,'ice-crack.wav',vol,.30,speed)
+    # The mask insert starts at 4.28. Mix before the dialogue ducking
+    # below so every costume's reaction stays in the foreground.
+    recorded(4.28,'lake-whisper.wav',.46)
     sound(7.46,1.30,'water',.15,.32);sound(8.50,1.95,'water',.36,.26)
     sound(9.50,.5,'step',.33,.15);recorded(9.55,'ice-crack.wav',.24,.20,.84)
     sound(12.09,.30,'scrape',.15);sound(14.46,.28,'scrape',.12)
