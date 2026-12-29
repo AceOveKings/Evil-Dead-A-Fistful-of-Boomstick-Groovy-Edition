@@ -10,8 +10,12 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "launcher"))
+from disc import US_RETAIL_XBE, matches_xbe
+
 META = ROOT / "recomp"
 GEN = ROOT / "src/recomp/gen"
+XBE = ROOT / "game/Default.xbe"
 
 
 def digest(data):
@@ -23,11 +27,21 @@ def sources(folder):
             for p in sorted(folder.iterdir()) if p.suffix in {".c", ".h"}}
 
 
-def translate(runtime, target):
-    xbe = ROOT / "game/Default.xbe"
-    if digest(xbe.read_bytes()) != (META / "xbe.sha256").read_text().strip():
+def translation_manifest(xbe_hash):
+    if not matches_xbe(xbe_hash, (META / "xbe.sha256").read_text().strip()):
         raise ValueError("Unsupported Default.xbe. See README.md for the supported disc.")
-    cmd = [sys.executable, "-B", "-m", "tools.recomp", str(xbe), "--all",
+    manifest = json.loads((META / "translated.json").read_bytes())
+    # The retail disc changes just one unedited translation unit. Validate the
+    # output for the actual input without rewriting the player's executable.
+    if xbe_hash == US_RETAIL_XBE:
+        for entry in manifest.values():
+            if "retail" in entry:
+                entry["base"] = entry["result"] = entry["retail"]
+    return manifest
+
+
+def translate(runtime, target):
+    cmd = [sys.executable, "-B", "-m", "tools.recomp", str(XBE), "--all",
            "--game-name", "Evil Dead: A Fistful Of Boomstick", "--split", "250",
            "--disasm-dir", str(META), "--abi-dir", str(META), "--func-id-dir", str(META),
            "--gen-dir", str(target), "-o", str(target / "report")]
@@ -39,9 +53,16 @@ def record(raw, current):
     if raw.keys() != current.keys():
         raise ValueError("Expected the same generated files in both directories")
     manifest = {}
+    previous = json.loads((META / "translated.json").read_bytes())
+    for name, entry in previous.items():
+        if "retail" in entry and (raw[name] != current[name] or
+                                  digest(raw[name]) not in (entry["base"], entry["retail"])):
+            raise ValueError(f"Recheck both U.S. translations before recording changes to {name}.")
     for name, data in raw.items():
         path = META / (name + ".edits")
         manifest[name] = {"base": digest(data), "result": digest(current[name])}
+        if "retail" in previous.get(name, {}):
+            manifest[name] = previous[name]
         if data == current[name]:
             if path.exists():
                 path.unlink()
@@ -87,8 +108,13 @@ def main():
     mode.add_argument("--record", action="store_true", help="Maintainers only. Update edits from current gen/.")
     mode.add_argument("--check", action="store_true", help="Compare the local sources to the recorded result.")
     args = parser.parse_args()
+    if args.check and not XBE.exists():
+        xbe_hash = (META / "xbe.sha256").read_text().strip()
+    else:
+        xbe_hash = digest(XBE.read_bytes())
+    manifest = translation_manifest(xbe_hash)
     if args.check:
-        verify(sources(GEN), json.loads((META / "translated.json").read_bytes()), "result")
+        verify(sources(GEN), manifest, "result")
         return
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp)
@@ -96,7 +122,7 @@ def main():
         raw = sources(target)
     if args.record:
         record(raw, sources(GEN))
-    manifest = json.loads((META / "translated.json").read_bytes())
+        manifest = translation_manifest(xbe_hash)
     verify(raw, manifest, "base")
     for name, entry in manifest.items():
         if entry["base"] != entry["result"]:

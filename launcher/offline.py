@@ -212,12 +212,13 @@ def install(source, log):
             prefix = "EvilDead-Boomstick-Source/"
             manifest = json.loads(source_zip.read(prefix + "recomp/disc.json"))
             try:
-                import_game(source, stage/'game', manifest, progress, check)
+                # Pin Verify Files to the exact XBE imported from this disc.
+                manifest['Default.xbe'] = import_game(source, stage/'game', manifest, progress, check)
+                print('Verified U.S. Xbox Default.xbe SHA-256', manifest['Default.xbe'], file=log, flush=True)
             except DiscError as e:
                 raise WrongCopy(str(e)) from e
-            # This release supports exactly one revision. A newly selected
-            # copy must still pass all disc checks before we reuse its data.
-            if reuse:
+            # A newly selected copy must pass all checks before we reuse its data.
+            if reuse and digest(LIBRARY/'game/Default.xbe') == manifest['Default.xbe']:
                 progress(100, 'Already built')
                 return
             check()

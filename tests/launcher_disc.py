@@ -6,8 +6,14 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'launcher'))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'launcher'))
+sys.path.insert(0, str(ROOT/'tools/release'))
+import disc
+import guest
+import setup_game
 from disc import DiscError, MAGIC, SECTOR, import_game
 from offline import TOOLS, bonus_file, check_movies, movie_paths
 
@@ -43,7 +49,8 @@ class DiscTests(unittest.TestCase):
 
     def read(self, source):
         dest=self.root/'out'
-        import_game(source,dest,self.hashes,lambda *args:None,lambda:None)
+        actual = import_game(source,dest,self.hashes,lambda *args:None,lambda:None)
+        self.assertEqual(actual, hashlib.sha256(self.expected['Default.xbe']).hexdigest())
         self.assertEqual({p.relative_to(dest).as_posix():p.read_bytes()
                           for p in dest.rglob('*') if p.is_file()},self.expected)
 
@@ -86,6 +93,43 @@ class DiscTests(unittest.TestCase):
     def test_video_partition(self):
         self.image(0x30600)
         self.read(self.iso)
+
+    def test_us_disc_fingerprints(self):
+        canonical = setup_game.MANIFEST['Default.xbe']
+        self.assertEqual(canonical, disc.US_XISO_XBE)
+        self.assertEqual(canonical, (ROOT/'recomp/xbe.sha256').read_text().strip())
+        self.assertTrue(disc.matches_xbe(disc.US_RETAIL_XBE, canonical))
+        self.assertFalse(disc.matches_xbe(disc.US_RETAIL_XBE, '0'*64))
+        self.assertFalse(disc.matches_xbe('0'*64, canonical))
+        with self.assertRaises(ValueError):
+            guest.translation_manifest('0'*64)
+        first = guest.translation_manifest(canonical)
+        second = guest.translation_manifest(disc.US_RETAIL_XBE)
+        self.assertEqual([n for n in first if first[n] != second[n]], ['recomp_0006.c'])
+        module = second['recomp_0006.c']
+        self.assertEqual(module['base'], module['result'])
+        self.assertEqual(module['result'], module['retail'])
+
+    def test_retail_preserves_original_and_pins_actual_hash(self):
+        self.image(0x30600)
+        retail = self.hashes['Default.xbe']
+        self.hashes['Default.xbe'] = disc.US_XISO_XBE
+        with patch.object(disc, 'US_RETAIL_XBE', retail), patch.object(setup_game, 'MANIFEST', self.hashes):
+            self.read(self.iso)
+            self.assertEqual(self.hashes['Default.xbe'], disc.US_XISO_XBE)
+            setup_game.verify_disc(self.root/'out')
+            (self.root/'out/Default.xbe').write_bytes(b'codE')
+            with self.assertRaisesRegex(ValueError, 'Unsupported Default.xbe'):
+                setup_game.verify_disc(self.root/'out')
+
+    def test_retail_still_checks_every_asset(self):
+        self.image()
+        retail = self.hashes['Default.xbe']
+        self.hashes['Default.xbe'] = disc.US_XISO_XBE
+        self.hashes['Maps/t.bin'] = '0'*64
+        with patch.object(disc, 'US_RETAIL_XBE', retail):
+            with self.assertRaisesRegex(DiscError, 'Modified or incomplete disc file: Maps/t.bin'):
+                self.read(self.iso)
 
     def test_file_selection(self):
         for key,value in self.expected.items():

@@ -25,7 +25,8 @@
   },
   "recomp_0006.c": {
     "base": "26cadb15abdea964f7125369c1a9c911b3d3e49f1292c6499e707248bd3827bf",
-    "result": "26cadb15abdea964f7125369c1a9c911b3d3e49f1292c6499e707248bd3827bf"
+    "result": "26cadb15abdea964f7125369c1a9c911b3d3e49f1292c6499e707248bd3827bf",
+    "retail": "91b72ab00bed7f2cdf8d30dafc3f38ee8fcd4b60ba5aa011a7a417472152a6f6"
   },
   "recomp_0007.c": {
     "base": "ebb8ebdbc86999b360af38789a9d2c6c8ea6900ac8dc3b45c30e2465ed572e5f",

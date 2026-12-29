@@ -3,8 +3,9 @@ Windows x64   /   Groovy Edition
 
 1. Extract this whole ZIP into a writable folder, such as C:\Games\Evil Dead.
    Leave the Data folder together with Evil Dead Launcher.exe.
-2. Open Evil Dead Launcher.exe. Choose Select ISO for an Xbox ISO or XISO,
-   or Select Folder for extracted Xbox files containing Default.xbe.
+2. Open Evil Dead Launcher.exe. The U.S. Xbox disc is also listed as
+   USA, Europe (TQ01103L). Choose Select ISO for the full ISO or XISO.
+   Choose Select Folder for extracted Xbox files containing Default.xbe.
    You can also drop the file or folder onto the Boomstick tab.
 3. Wait for setup to finish, then choose Play Game.
 

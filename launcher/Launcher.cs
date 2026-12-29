@@ -12,7 +12,7 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Evil Dead Launcher")]
 [assembly: AssemblyDescription("Offline launcher for A Fistful of Boomstick")]
-[assembly: AssemblyVersion("1.0.0.7")]
+[assembly: AssemblyVersion("1.0.0.8")]
 
 namespace EvilDead {
 internal sealed partial class Launcher : Form {

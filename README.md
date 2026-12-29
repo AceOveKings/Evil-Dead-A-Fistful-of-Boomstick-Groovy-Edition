@@ -21,7 +21,7 @@ The Evil Dead Launcher is also being developed with support for Evil Dead: Regen
 
 # You'll need your own copy of the original U.S. version of the Xbox game to play.
 
-Grab the Windows x64 ZIP from [Releases](https://github.com/AceOveKings/Evil-Dead-A-Fistful-of-Boomstick-Groovy-Edition/releases/latest), extract the whole folder and open **Evil Dead Launcher.exe**. Pick your Xbox ISO, XISO or extracted folder containing `Default.xbe`. Once the import finishes, hit **Play Game**.
+Grab the Windows x64 ZIP from [Releases](https://github.com/AceOveKings/Evil-Dead-A-Fistful-of-Boomstick-Groovy-Edition/releases/latest), extract the whole folder and open **Evil Dead Launcher.exe**. The U.S. disc is also listed as **USA, Europe** (TQ01103L). Use **Select ISO** for the full disc image or an XISO. Use **Select Folder** if you've already extracted the game files into a folder containing `Default.xbe`. Once the import finishes, hit **Play Game**.
 
 ## Updates and bug reports
 

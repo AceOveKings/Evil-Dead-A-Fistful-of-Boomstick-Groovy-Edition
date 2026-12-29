@@ -1,6 +1,6 @@
 /*
  * Evil Dead - A Fistful of Boomstick, Windows host.
- * Xbox title 5451000B. The supported image is identified in recomp/xbe.sha256.
+ * Xbox title 5451000B. See launcher/disc.py for the supported U.S. executables.
  * Setup.cmd prepares the local game directory and title-specific resources.
  */
 

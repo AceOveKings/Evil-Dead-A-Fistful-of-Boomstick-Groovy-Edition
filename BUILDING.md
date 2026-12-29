@@ -58,7 +58,16 @@ These instructions work with a Git checkout or the source ZIP.
 
 ### Supported disc
 
-The supported Xbox title ID is `5451000B`. The SHA-256 of `Default.xbe` is `b55bfe4b13db7d90264b92761248e461e2496ea0cf5c2b7f7bc717295365f889`. Setup checks all 891 original files against [the input manifest](recomp/disc.json). Use the complete, unmodified disc revision. Offline setup prepares all 26 Xbox movie variants locally, including the scene after Payne and the ending. Start or B skips the current movie. A also skips the logos and attract video. The Windows launcher accepts XDVDFS images with or without a video partition. Developer Setup.cmd expects an extracted folder. No original disc image or extracted game directory comes with the kit.
+Use the U.S. Xbox release, catalogued as **USA, Europe** (TQ01103L, title ID `5451000B`, version 3). The Windows launcher reads XDVDFS images with or without the video partition. Select the image itself with **Select ISO**. Developer `Setup.cmd` expects an extracted folder.
+
+Setup checks all 891 original files. The project XISO and the full retail disc differ by one byte in `Default.xbe`. Both forms must match the same [other 890 file checksums](recomp/disc.json). The installer preserves the executable from your copy and records its exact fingerprint for **Verify Files**.
+
+| Tested input | SHA-256 of the extracted `Default.xbe` |
+| --- | --- |
+| Full U.S. retail ISO | `500ac34f3ec446f4fa0046beb522862b553a1e84148baed8771d016f9c67ac71` |
+| Original project XISO | `b55bfe4b13db7d90264b92761248e461e2496ea0cf5c2b7f7bc717295365f889` |
+
+Offline setup prepares all 26 Xbox movie variants locally, including the scene after Payne and the ending. Start or B skips the current movie. A also skips the logos and attract video. No original disc image or extracted game directory comes with the kit.
 
 ### Progress and updates
 

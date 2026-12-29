@@ -8,7 +8,7 @@
       "id": "game",
       "role": "game",
       "label": "A Fistful of Boomstick (U.S. Xbox, 5451000B)",
-      "help": "Pick your original Xbox ISO, XISO or extracted folder containing Default.xbe. Setup verifies the disc files and prepares the game offline.",
+      "help": "Choose your U.S. Xbox disc (USA, Europe, TQ01103L). Setup accepts the full ISO, an XISO or an extracted folder containing Default.xbe.",
       "formats": [
         {"type": "file", "extensions": ["iso", "xiso"]},
         {"type": "folder"}

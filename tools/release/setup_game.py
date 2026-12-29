@@ -9,6 +9,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "launcher"))
+from disc import matches_xbe
+
 GAME = ROOT / "game"
 MANIFEST = json.loads((ROOT / "recomp/disc.json").read_bytes())
 EXE = "evil_dead_recomp.exe"
@@ -38,8 +41,12 @@ def verify_disc(source):
         if not path.is_file():
             raise ValueError(f"Missing {name}. Select the extracted disc folder that contains Default.xbe.")
         with path.open("rb") as f:
-            if hashlib.file_digest(f, "sha256").hexdigest() != MANIFEST[name]:
-                raise ValueError(f"Unsupported or modified disc file: {name}. Check README.md for the supported version.")
+            actual = hashlib.file_digest(f, "sha256").hexdigest()
+        if name == "Default.xbe":
+            if not matches_xbe(actual, MANIFEST[name]):
+                raise ValueError("Unsupported Default.xbe. Select the U.S. Xbox release (USA, Europe).")
+        elif actual != MANIFEST[name]:
+            raise ValueError(f"Unsupported or modified disc file: {name}. Check README.md for the supported version.")
     check("Default.xbe")
     for name in MANIFEST:
         if name != "Default.xbe":

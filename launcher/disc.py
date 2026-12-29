@@ -13,6 +13,16 @@ MAGIC = b"MICROSOFT*XBOX*MEDIA"
 BASES = (0, 0x18300000, 0xFD90000, 0x30600, 0xFD90)
 BLOCK = 1024 * 1024
 
+# Both are U.S. TQ01103L, version 3. RC7's disc.json fingerprints the
+# original project XISO. The retail DVD has a one-byte difference in .text.
+# Keep this exception tied to that exact manifest, including for RC7 kits.
+US_XISO_XBE = "b55bfe4b13db7d90264b92761248e461e2496ea0cf5c2b7f7bc717295365f889"
+US_RETAIL_XBE = "500ac34f3ec446f4fa0046beb522862b553a1e84148baed8771d016f9c67ac71"
+
+
+def matches_xbe(actual, expected):
+    return actual == expected or (expected == US_XISO_XBE and actual == US_RETAIL_XBE)
+
 
 class DiscError(Exception):
     pass
@@ -73,6 +83,7 @@ class Image:
 
 
 def import_game(source, target, manifest, progress, check):
+    """Copy verified files and return the imported Default.xbe SHA-256."""
     source = Path(source)
     if source.is_file() and source.name.lower() == "default.xbe":
         source = source.parent
@@ -110,10 +121,13 @@ def import_game(source, target, manifest, progress, check):
                         out.write(b)
                         remaining -= len(b)
                         update(len(b))
-                if h.hexdigest() != manifest[name]:
-                    if name.lower() == 'default.xbe':
-                        raise DiscError("This is a different game or revision. Select the supported Xbox release of A Fistful of Boomstick.")
+                actual = h.hexdigest()
+                if name == "Default.xbe":
+                    if not matches_xbe(actual, manifest[name]):
+                        raise DiscError("Unsupported Default.xbe. Select the original U.S. Xbox release of A Fistful of Boomstick (USA, Europe).")
+                elif actual != manifest[name]:
                     raise DiscError("Modified or incomplete disc file: " + name)
+                return actual
             finally:
                 if not iso:
                     src.close()
@@ -123,7 +137,7 @@ def import_game(source, target, manifest, progress, check):
             raise DiscError("Default.xbe is missing. Select the original Xbox disc or its extracted folder.")
         if boot[1] > 32 * 1024 * 1024:
             raise DiscError("This is not a supported copy of A Fistful of Boomstick.")
-        stream("Default.xbe", boot, lambda _: None)
+        xbe_digest = stream("Default.xbe", boot, lambda _: None)
         files = []
         for name in manifest:
             if name == "Default.xbe":
@@ -145,6 +159,7 @@ def import_game(source, target, manifest, progress, check):
         for name, item in files:
             check()
             stream(name, item, advance)
+        return xbe_digest
     finally:
         if iso:
             iso.close()
