@@ -15,7 +15,6 @@
 #include "keyboard_art.h"
 #include "game_audio_options.h"
 #include "game_focus.h"
-#include "game_switch.h"
 #include "frontend_settings.h"
 #include "costume_preview.h"
 #include "museum_gallery.h"
@@ -2104,37 +2103,13 @@ void paintMenus(uint32_t *pixels, unsigned width, unsigned height, bool fading) 
     for (int y=0; y<panel.h; ++y)
         memcpy(pixels+(top+y)*width+inset,panel.bits+y*w,w*sizeof(uint32_t));
 }
-void paintCastNotice(uint32_t *pixels,unsigned width,unsigned height) {
-    static Panel caption;
-    static std::vector<uint32_t> ink;
-    static bool lastFailed=false;
-    const bool failed=recomp_cast_failed()!=0;
-    const int ref=MulDiv(432,height,720);
-    if (ref!=caption.scaleWidth || failed!=lastFailed || ink.empty()) {
-        const char *text=failed ? "Could not open Regeneration." : "Loading Regeneration...";
-        const auto *font=guest<uint8_t>(0x162952c);
-        const float scale=.92f*ref/432.f;
-        int length=draw_frontend_caption(nullptr,font,text,0,0,scale);
-        if (!length || !caption.resize(length+MulDiv(12,ref,432),36,ref)) return;
-        caption.capture(ink,[&] {
-            draw_frontend_caption(caption.dc,font,text,caption.px(6),caption.px(26),scale,0xffedbf);
-        });
-        lastFailed=failed;
-    }
-    caption.composite(pixels,width,height,(int(width)-caption.w)/2,int(height)*86/100-caption.h/2,ink,256);
-}
-
 // Composite the banner after every menu or HUD pass, including result screens.
 void paint(uint32_t *pixels, unsigned width, unsigned height) {
-    const auto cast=game_switch_frame(pixels,int(width),int(height));
-    const unsigned scene=story_scene_brightness();
-    const unsigned light=std::min(scene,cast.light);
-    // The early cast dim affects only the picture. Story fades still
-    // control both the picture and the mixer during suspended input.
-    game_audio_scene_gain(std::min(scene,cast.gain));
+    const unsigned light=story_scene_brightness();
+    // A pickup, notebook or chapter handoff can suspend controller updates.
+    // Let the device gain finish the same fade as the visible image.
+    game_audio_scene_gain(light);
     if (light) paintMenus(pixels,width,height,light<256);
-    if (light && (cast.waiting || (recomp_cast_failed() && *guest<unsigned>(0x1634b44)==8)))
-        paintCastNotice(pixels,width,height);
     if (light<256) {
         const size_t count=size_t(width)*height;
         if (!light) std::fill_n(pixels,count,0xff000000u);
@@ -2211,10 +2186,6 @@ extern "C" unsigned recomp_bound_button(unsigned logical) {
     std::lock_guard<std::mutex> lock(guard);
     return logical < std::size(buttons) ? sourceButton(logical) : 0;
 }
-extern "C" void recomp_cast_regeneration() {
-    game_switch_begin(effectsVolume());
-}
-
 extern "C" void recomp_bind_button(unsigned logical, unsigned physical) {
     std::lock_guard<std::mutex> lock(guard);
     if (logical >= std::size(buttons) || physical >= std::size(buttons)) return;

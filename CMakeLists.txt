@@ -87,7 +87,6 @@ set(GAME_SOURCES
     src/dialogue_subtitles.c
     src/scene_visibility.c
     src/game_focus.cpp
-    src/game_switch.cpp
     src/jason_encounter.c
     src/player_controls.c
     src/debug_menu_art.cpp

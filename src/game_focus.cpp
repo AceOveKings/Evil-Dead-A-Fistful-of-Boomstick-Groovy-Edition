@@ -1,5 +1,4 @@
 #include "game_focus.h"
-#include "frontend_settings.h"
 #include "controller_rumble.h"
 #include "game_audio_options.h"
 #include <windows.h>
@@ -26,16 +25,13 @@ std::atomic<bool> paused{false};
 
 void applyPolicy() {
     game_audio_focus_mute(!foreground && (inLauncher || !playAudioAway));
-    // The new window takes focus before it acknowledges the handoff.
-    // Keep presenting until the old window receives that acknowledgement.
-    paused.store(!foreground && !recomp_cast_pending() && (inLauncher || !runGameAway));
+    paused.store(!foreground && (inLauncher || !runGameAway));
     focusChanged.notify_all();
 }
 
 // The launcher passes its own window to this child, including for --play.
 // Sample the output queue before losing focus pauses the simulation.
 void openLauncher(HWND game, int padKind) {
-    if (recomp_cast_pending()) return;
     DWORD pid=0;
     const UINT message=RegisterWindowMessageW(L"GroovyEdition.OpenLauncher");
     if (!launcher || !message || !GetWindowThreadProcessId(launcher,&pid)) return;
