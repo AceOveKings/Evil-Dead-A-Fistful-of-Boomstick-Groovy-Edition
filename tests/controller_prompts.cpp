@@ -1,4 +1,5 @@
 #include "controller_reports.h"
+#include "menu_input.h"
 #include "pad_art.h"
 #include "pad_caption.h"
 #include "remap_icons.h"
@@ -64,6 +65,25 @@ int main() {
             check(pad.sThumbLX==-32768 && pad.sThumbLY==-32768 && !pad.sThumbRX && !pad.sThumbRY);
             check(pad.bLeftTrigger==42 && pad.bRightTrigger==253);
         }
+        // A stick held through pause and through a quick page must work
+        // without another neutral report, even after a late screen refresh.
+        controls::MenuStick stick{XBOX_GAMEPAD_DPAD_LEFT,true};
+        check(stick.route(3,false,false,false)==3 && stick.direction && stick.waitForCenter);
+        check(stick.route(3,true,false,false)==0 && !stick.direction && !stick.waitForCenter);
+        for (int mode : {0,1,2,3}) {
+            stick={XBOX_GAMEPAD_DPAD_DOWN,true};
+            check(stick.route(mode,false,true,false)==mode && stick.waitForCenter);
+            check(!stick.route(mode,false,false,true) && !stick.direction && !stick.waitForCenter);
+        }
+        XBOX_GAMEPAD game{};
+        game.sThumbLX=pad.sThumbLX; game.sThumbLY=pad.sThumbLY;
+        game.sThumbRX=18000; game.wButtons=XBOX_GAMEPAD_START;
+        game.bAnalogButtons[XBOX_BUTTON_B]=255;
+        controls::consumeMenuInput(game,true);
+        check(!game.wButtons && !game.bAnalogButtons[XBOX_BUTTON_B]);
+        check(game.sThumbLX==-32768 && game.sThumbLY==-32768 && game.sThumbRX==18000);
+        controls::consumeMenuInput(game,false);
+        check(!game.sThumbLX && !game.sThumbLY && !game.sThumbRX);
         p[f.pressed]=1;
         p[f.pressed+1]=0xf3;
         check(decode(f.kind,p,f.length,pad) && pad.wButtons==0x3f9);
@@ -118,5 +138,5 @@ int main() {
         for (auto v:px) if ((v&255)>170 || ((v>>16)&255)>170) ++ink;
         check(ink>800 && ink<4000);
     }
-    std::puts("PASS wired / wireless reports, switching, captions and symbols");
+    std::puts("PASS wired / wireless reports, menu resume, switching, captions and symbols");
 }

@@ -1,0 +1,706 @@
+{
+  "format": 1,
+  "game": "evil-dead-a-fistful-of-boomstick-groovy-edition",
+  "source": "events",
+  "console": "xbox",
+  "achievements": [
+    {
+      "id": 1,
+      "title": "Dearborn Outskirts",
+      "description": "Finish the campaign chapter in Dearborn Outskirts.",
+      "event": "boomstick_001",
+      "type": "progression",
+      "points": 10,
+      "icon": "map:green"
+    },
+    {
+      "id": 2,
+      "title": "Downtown Dearborn",
+      "description": "Finish the campaign chapter in Downtown Dearborn.",
+      "event": "boomstick_002",
+      "type": "progression",
+      "points": 10,
+      "icon": "map:green"
+    },
+    {
+      "id": 3,
+      "title": "Nathaniel Payne Museum",
+      "description": "Finish the campaign chapter in Nathaniel Payne Museum.",
+      "event": "boomstick_003",
+      "type": "progression",
+      "points": 10,
+      "icon": "map:green"
+    },
+    {
+      "id": 4,
+      "title": "Payne's Temple",
+      "description": "Finish the campaign chapter in Payne's Temple.",
+      "event": "boomstick_004",
+      "type": "progression",
+      "points": 25,
+      "icon": "skull:red"
+    },
+    {
+      "id": 5,
+      "title": "Colonial Dearborn",
+      "description": "Finish the campaign chapter in Colonial Dearborn.",
+      "event": "boomstick_005",
+      "type": "progression",
+      "points": 10,
+      "icon": "map:green"
+    },
+    {
+      "id": 6,
+      "title": "Civil War Dearborn",
+      "description": "Finish the campaign chapter in Civil War Dearborn.",
+      "event": "boomstick_006",
+      "type": "progression",
+      "points": 10,
+      "icon": "map:green"
+    },
+    {
+      "id": 7,
+      "title": "Civil War Showdown",
+      "description": "Finish the campaign chapter in Civil War Showdown.",
+      "event": "boomstick_007",
+      "type": "progression",
+      "points": 25,
+      "icon": "skull:red"
+    },
+    {
+      "id": 8,
+      "title": "Evil Dearborn",
+      "description": "Finish the campaign chapter in Evil Dearborn.",
+      "event": "boomstick_008",
+      "type": "progression",
+      "points": 10,
+      "icon": "map:green"
+    },
+    {
+      "id": 9,
+      "title": "Queen's Lair",
+      "description": "Finish the campaign chapter in Queen's Lair.",
+      "event": "boomstick_009",
+      "type": "win",
+      "points": 50,
+      "icon": "crown:gold"
+    },
+    {
+      "id": 10,
+      "title": "Nathaniel Payne Unscathed",
+      "description": "Defeat Nathaniel Payne without taking damage.",
+      "event": "boomstick_010",
+      "points": 25,
+      "icon": "shield:gold"
+    },
+    {
+      "id": 11,
+      "title": "Eldridge Unscathed",
+      "description": "Defeat Eldridge without taking damage.",
+      "event": "boomstick_011",
+      "points": 25,
+      "icon": "shield:gold"
+    },
+    {
+      "id": 12,
+      "title": "Trisha Unscathed",
+      "description": "Defeat Trisha without taking damage.",
+      "event": "boomstick_012",
+      "points": 25,
+      "icon": "shield:gold"
+    },
+    {
+      "id": 13,
+      "title": "One Tough S-Mart Clerk",
+      "description": "Collect enough health vessels to fully expand Ash's health meter.",
+      "event": "boomstick_013",
+      "points": 25,
+      "icon": "heart:red"
+    },
+    {
+      "id": 14,
+      "title": "Power from the Pages",
+      "description": "Fully expand Ash's magic meter with mana vessels.",
+      "event": "boomstick_014",
+      "points": 25,
+      "icon": "magic:purple"
+    },
+    {
+      "id": 15,
+      "title": "Tools of the Trade",
+      "description": "Collect every campaign weapon in its final upgraded form.",
+      "event": "boomstick_015",
+      "points": 25,
+      "icon": "swords:orange"
+    },
+    {
+      "id": 16,
+      "title": "Knowby's Star Pupil",
+      "description": "Learn every spell in the spellbook.",
+      "event": "boomstick_016",
+      "points": 25,
+      "icon": "book:purple"
+    },
+    {
+      "id": 17,
+      "title": "Working Out",
+      "description": "Clear arcade stage 1 in Dearborn Outskirts.",
+      "event": "boomstick_017",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 18,
+      "title": "Working Out - A Rank",
+      "description": "Earn an A on arcade stage 1 in Dearborn Outskirts.",
+      "event": "boomstick_018",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 19,
+      "title": "Careful Shooting",
+      "description": "Clear arcade stage 2 in Dearborn Outskirts.",
+      "event": "boomstick_019",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 20,
+      "title": "Careful Shooting - A Rank",
+      "description": "Earn an A on arcade stage 2 in Dearborn Outskirts.",
+      "event": "boomstick_020",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 21,
+      "title": "Fiery End",
+      "description": "Clear arcade stage 3 in Dearborn Outskirts.",
+      "event": "boomstick_021",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 22,
+      "title": "Fiery End - A Rank",
+      "description": "Earn an A on arcade stage 3 in Dearborn Outskirts.",
+      "event": "boomstick_022",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 23,
+      "title": "Here, Catch!",
+      "description": "Clear arcade stage 4 in Dearborn Outskirts.",
+      "event": "boomstick_023",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 24,
+      "title": "Here, Catch! - A Rank",
+      "description": "Earn an A on arcade stage 4 in Dearborn Outskirts.",
+      "event": "boomstick_024",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 25,
+      "title": "TV Hell",
+      "description": "Clear arcade stage 5 in Dearborn Outskirts.",
+      "event": "boomstick_025",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 26,
+      "title": "TV Hell - A Rank",
+      "description": "Earn an A on arcade stage 5 in Dearborn Outskirts.",
+      "event": "boomstick_026",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 27,
+      "title": "Deadite Trap",
+      "description": "Clear arcade stage 1 in Downtown Dearborn.",
+      "event": "boomstick_027",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 28,
+      "title": "Deadite Trap - A Rank",
+      "description": "Earn an A on arcade stage 1 in Downtown Dearborn.",
+      "event": "boomstick_028",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 29,
+      "title": "Stolen Silver",
+      "description": "Clear arcade stage 2 in Downtown Dearborn.",
+      "event": "boomstick_029",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 30,
+      "title": "Stolen Silver - A Rank",
+      "description": "Earn an A on arcade stage 2 in Downtown Dearborn.",
+      "event": "boomstick_030",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 31,
+      "title": "Treasure Hunt",
+      "description": "Clear arcade stage 3 in Downtown Dearborn.",
+      "event": "boomstick_031",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 32,
+      "title": "Treasure Hunt - A Rank",
+      "description": "Earn an A on arcade stage 3 in Downtown Dearborn.",
+      "event": "boomstick_032",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 33,
+      "title": "Alley McSqueal",
+      "description": "Clear arcade stage 4 in Downtown Dearborn.",
+      "event": "boomstick_033",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 34,
+      "title": "Alley McSqueal - A Rank",
+      "description": "Earn an A on arcade stage 4 in Downtown Dearborn.",
+      "event": "boomstick_034",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 35,
+      "title": "Harvest Time",
+      "description": "Clear arcade stage 5 in Downtown Dearborn.",
+      "event": "boomstick_035",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 36,
+      "title": "Harvest Time - A Rank",
+      "description": "Earn an A on arcade stage 5 in Downtown Dearborn.",
+      "event": "boomstick_036",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 37,
+      "title": "Help from the Big Guy",
+      "description": "Clear arcade stage 1 in Nathaniel Payne Museum.",
+      "event": "boomstick_037",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 38,
+      "title": "Help from the Big Guy - A Rank",
+      "description": "Earn an A on arcade stage 1 in Nathaniel Payne Museum.",
+      "event": "boomstick_038",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 39,
+      "title": "Hidden Treasure",
+      "description": "Clear arcade stage 2 in Nathaniel Payne Museum.",
+      "event": "boomstick_039",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 40,
+      "title": "Hidden Treasure - A Rank",
+      "description": "Earn an A on arcade stage 2 in Nathaniel Payne Museum.",
+      "event": "boomstick_040",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 41,
+      "title": "Museum Ambush",
+      "description": "Clear arcade stage 3 in Nathaniel Payne Museum.",
+      "event": "boomstick_041",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 42,
+      "title": "Museum Ambush - A Rank",
+      "description": "Earn an A on arcade stage 3 in Nathaniel Payne Museum.",
+      "event": "boomstick_042",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 43,
+      "title": "Resurrection",
+      "description": "Clear arcade stage 4 in Nathaniel Payne Museum.",
+      "event": "boomstick_043",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 44,
+      "title": "Resurrection - A Rank",
+      "description": "Earn an A on arcade stage 4 in Nathaniel Payne Museum.",
+      "event": "boomstick_044",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 45,
+      "title": "Tough Crowd",
+      "description": "Clear arcade stage 5 in Nathaniel Payne Museum.",
+      "event": "boomstick_045",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 46,
+      "title": "Tough Crowd - A Rank",
+      "description": "Earn an A on arcade stage 5 in Nathaniel Payne Museum.",
+      "event": "boomstick_046",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 47,
+      "title": "Precision Bombing",
+      "description": "Clear arcade stage 1 in Colonial Dearborn.",
+      "event": "boomstick_047",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 48,
+      "title": "Precision Bombing - A Rank",
+      "description": "Earn an A on arcade stage 1 in Colonial Dearborn.",
+      "event": "boomstick_048",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 49,
+      "title": "Stunning Performance",
+      "description": "Clear arcade stage 2 in Colonial Dearborn.",
+      "event": "boomstick_049",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 50,
+      "title": "Stunning Performance - A Rank",
+      "description": "Earn an A on arcade stage 2 in Colonial Dearborn.",
+      "event": "boomstick_050",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 51,
+      "title": "Deadite Danger",
+      "description": "Clear arcade stage 3 in Colonial Dearborn.",
+      "event": "boomstick_051",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 52,
+      "title": "Deadite Danger - A Rank",
+      "description": "Earn an A on arcade stage 3 in Colonial Dearborn.",
+      "event": "boomstick_052",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 53,
+      "title": "Burn Deadite Burn",
+      "description": "Clear arcade stage 4 in Colonial Dearborn.",
+      "event": "boomstick_053",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 54,
+      "title": "Burn Deadite Burn - A Rank",
+      "description": "Earn an A on arcade stage 4 in Colonial Dearborn.",
+      "event": "boomstick_054",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 55,
+      "title": "Forest Clearance",
+      "description": "Clear arcade stage 5 in Colonial Dearborn.",
+      "event": "boomstick_055",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 56,
+      "title": "Forest Clearance - A Rank",
+      "description": "Earn an A on arcade stage 5 in Colonial Dearborn.",
+      "event": "boomstick_056",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 57,
+      "title": "Barrel of Laughs",
+      "description": "Clear arcade stage 1 in Civil War Dearborn.",
+      "event": "boomstick_057",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 58,
+      "title": "Barrel of Laughs - A Rank",
+      "description": "Earn an A on arcade stage 1 in Civil War Dearborn.",
+      "event": "boomstick_058",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 59,
+      "title": "Swashbuckler",
+      "description": "Clear arcade stage 2 in Civil War Dearborn.",
+      "event": "boomstick_059",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 60,
+      "title": "Swashbuckler - A Rank",
+      "description": "Earn an A on arcade stage 2 in Civil War Dearborn.",
+      "event": "boomstick_060",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 61,
+      "title": "Big Fight",
+      "description": "Clear arcade stage 3 in Civil War Dearborn.",
+      "event": "boomstick_061",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 62,
+      "title": "Big Fight - A Rank",
+      "description": "Earn an A on arcade stage 3 in Civil War Dearborn.",
+      "event": "boomstick_062",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 63,
+      "title": "Hail of Bullets",
+      "description": "Clear arcade stage 4 in Civil War Dearborn.",
+      "event": "boomstick_063",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 64,
+      "title": "Hail of Bullets - A Rank",
+      "description": "Earn an A on arcade stage 4 in Civil War Dearborn.",
+      "event": "boomstick_064",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 65,
+      "title": "Grave Situation",
+      "description": "Clear arcade stage 5 in Civil War Dearborn.",
+      "event": "boomstick_065",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 66,
+      "title": "Grave Situation - A Rank",
+      "description": "Earn an A on arcade stage 5 in Civil War Dearborn.",
+      "event": "boomstick_066",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 67,
+      "title": "Ring of Death",
+      "description": "Clear arcade stage 1 in Evil Dearborn.",
+      "event": "boomstick_067",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 68,
+      "title": "Ring of Death - A Rank",
+      "description": "Earn an A on arcade stage 1 in Evil Dearborn.",
+      "event": "boomstick_068",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 69,
+      "title": "Glittering Prizes",
+      "description": "Clear arcade stage 2 in Evil Dearborn.",
+      "event": "boomstick_069",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 70,
+      "title": "Glittering Prizes - A Rank",
+      "description": "Earn an A on arcade stage 2 in Evil Dearborn.",
+      "event": "boomstick_070",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 71,
+      "title": "Ammo Test",
+      "description": "Clear arcade stage 3 in Evil Dearborn.",
+      "event": "boomstick_071",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 72,
+      "title": "Ammo Test - A Rank",
+      "description": "Earn an A on arcade stage 3 in Evil Dearborn.",
+      "event": "boomstick_072",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 73,
+      "title": "Barbequed Slavelords",
+      "description": "Clear arcade stage 4 in Evil Dearborn.",
+      "event": "boomstick_073",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 74,
+      "title": "Barbequed Slavelords - A Rank",
+      "description": "Earn an A on arcade stage 4 in Evil Dearborn.",
+      "event": "boomstick_074",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 75,
+      "title": "Dead By Dawn!",
+      "description": "Clear arcade stage 5 in Evil Dearborn.",
+      "event": "boomstick_075",
+      "points": 5,
+      "icon": "controller:green"
+    },
+    {
+      "id": 76,
+      "title": "Dead By Dawn! - A Rank",
+      "description": "Earn an A on arcade stage 5 in Evil Dearborn.",
+      "event": "boomstick_076",
+      "points": 10,
+      "icon": "medal:gold"
+    },
+    {
+      "id": 77,
+      "title": "Face Off",
+      "description": "Win the hidden encounter.",
+      "event": "boomstick_077",
+      "bonus": true,
+      "points": 25,
+      "icon": "secret:gray"
+    },
+    {
+      "id": 78,
+      "title": "Triple Feature",
+      "description": "Defeat all three bosses in a single Boss Rush.",
+      "event": "boomstick_078",
+      "points": 25,
+      "icon": "swords:red"
+    },
+    {
+      "id": 79,
+      "title": "Express Checkout",
+      "description": "Finish Boss Rush in under ten minutes.",
+      "event": "boomstick_079",
+      "points": 25,
+      "icon": "timer:orange"
+    },
+    {
+      "id": 80,
+      "title": "Who's Laughing Now?",
+      "description": "Finish Boss Rush without taking any damage.",
+      "event": "boomstick_080",
+      "points": 50,
+      "icon": "shield:gold"
+    },
+    {
+      "id": 81,
+      "title": "Cleanup on Aisle Five",
+      "description": "Kill 25 Deadites in one Survival run.",
+      "event": "boomstick_081",
+      "points": 5,
+      "icon": "skull:red"
+    },
+    {
+      "id": 82,
+      "title": "Wholesale Slaughter",
+      "description": "Kill 100 Deadites in one Survival run.",
+      "event": "boomstick_082",
+      "points": 10,
+      "icon": "skull:red"
+    },
+    {
+      "id": 83,
+      "title": "Out of Stock",
+      "description": "Kill 250 Deadites in one Survival run.",
+      "event": "boomstick_083",
+      "points": 25,
+      "icon": "skull:red"
+    },
+    {
+      "id": 84,
+      "title": "Deadite Survival - Bronze",
+      "description": "Survive for 5 minutes in one run.",
+      "event": "boomstick_084",
+      "points": 10,
+      "icon": "medal:orange"
+    },
+    {
+      "id": 85,
+      "title": "Deadite Survival - Silver",
+      "description": "Survive for 10 minutes in one run.",
+      "event": "boomstick_085",
+      "points": 25,
+      "icon": "medal:gray"
+    },
+    {
+      "id": 86,
+      "title": "Deadite Survival - Gold",
+      "description": "Survive for 15 minutes in one run.",
+      "event": "boomstick_086",
+      "points": 50,
+      "icon": "medal:gold"
+    }
+  ]
+}

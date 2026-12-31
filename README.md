@@ -33,7 +33,7 @@ In RC6 and later, press **F1** or click **both sticks together** (**L3 + R3** on
 
 If the game crashes, choose **Report a bug** before launching it again. Each session replaces the game log. The launcher opens a GitHub issue form and selects a ZIP with your logs in Explorer. Give the ZIP a quick look, drag it into the issue and tell me what you were doing when things went wrong. Everything you post there is public.
 
-Working from source? The [build instructions](BUILDING.md#developer-installation) cover the tools you'll need. This branch also includes [RecompLauncher support](BUILDING.md#recomplauncher) for builds that ship with `recomplauncher.json`. The original RC3 download uses the standalone launcher.
+Working from source? The [build instructions](BUILDING.md#developer-installation) cover the tools you'll need. This branch also includes [RecompLauncher support](BUILDING.md#recomplauncher) for builds that ship with `recomplauncher.json`. Starting with RC11, the game reports all 86 achievements to RecompLauncher. Profile awards depend on RecompLauncher activating the list for your game. You can always see your local progress under **Extras → Achievements**.
 
 [Third-party credits](THIRD_PARTY.md)
 

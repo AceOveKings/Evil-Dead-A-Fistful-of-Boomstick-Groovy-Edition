@@ -999,6 +999,7 @@ extern "C" int story_remember_entry(void *save) {
     return 1;
 }
 extern "C" void story_world_restored() {
+    achievements_save_loaded();
     // Both a full level load and an in-place death retry restore the actor
     // table here. No chapter starts, museum tours or active gameplay ticks.
     if (museumActive || currentChapter()<0 || possessing()) return;

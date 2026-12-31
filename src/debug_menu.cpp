@@ -35,6 +35,8 @@
 #include <mutex>
 #include <vector>
 #include "input/keyboard.h"
+#include "kernel/kernel.h"
+#include "menu_input.h"
 #include "platform/host_time.h"
 #include "video/gpu_present.h"
 
@@ -160,7 +162,25 @@ bool miniMap = false;
 bool audioAway = true, gameAway = true;
 GameMap gameMap;
 bool waitForAcceptRelease = false;
-bool waitForStickCenter = false;
+controls::MenuStick menuStick;
+struct ResumeCheck {
+    const char *from = nullptr;
+    uint64_t until = 0;
+    bool requested = false;
+    void begin(const char *source) {
+        from=source;
+        until=xbox_HostNowNs()+3000000000ull;
+        requested=false;
+    }
+    void sample(const XBOX_GAMEPAD &pad) {
+        if (!from || requested) return;
+        // Use the gameplay dead zone, including partial and diagonal tilts.
+        const int16_t raw[]={pad.sThumbLX,pad.sThumbLY,0,0};
+        float axes[4];
+        recomp_shape_player_sticks(raw,axes);
+        requested=axes[0]!=0.f || axes[1]!=0.f;
+    }
+} resumeCheck;
 uint64_t lastPlayable = 0, previewStart = 0, mapInkStart = 0;
 unsigned revision = 0;
 std::atomic<bool> controllerHints{false};
@@ -2105,6 +2125,7 @@ void paintMenus(uint32_t *pixels, unsigned width, unsigned height, bool fading) 
 }
 // Composite the banner after every menu or HUD pass, including result screens.
 void paint(uint32_t *pixels, unsigned width, unsigned height) {
+    achievements_frame();
     const unsigned light=story_scene_brightness();
     // A pickup, notebook or chapter handoff can suspend controller updates.
     // Let the device gain finish the same fade as the visible image.
@@ -2659,7 +2680,7 @@ extern "C" int recomp_debug_reflections() { return reflections.load(); }
 extern "C" int recomp_reference_holds_world() { return quickReference.load(); }
 extern "C" void recomp_debug_open_map_page(void) {
     std::lock_guard<std::mutex> lock(guard);
-    waitForAcceptRelease = waitForStickCenter = true;
+    waitForAcceptRelease = menuStick.waitForCenter = true;
     visible.store(true);
     changePage(Page::map,0);
     ++revision;
@@ -2683,7 +2704,7 @@ extern "C" void recomp_debug_open_codes() {
 }
 extern "C" void recomp_debug_open_achievements() {
     std::lock_guard<std::mutex> lock(guard);
-    waitForAcceptRelease = waitForStickCenter = true;
+    waitForAcceptRelease = menuStick.waitForCenter = true;
     visible.store(true);
     achievementFilter = AchievementFilter::all;
     changePage(Page::achievements,0);
@@ -2692,7 +2713,7 @@ extern "C" void recomp_debug_open_achievements() {
 extern "C" void recomp_debug_open_costumes() {
     std::lock_guard<std::mutex> lock(guard);
     waitForAcceptRelease = true;
-    waitForStickCenter = true;
+    menuStick.waitForCenter = true;
     visible.store(true);
     changePage(Page::costumes, equippedAsh.load());
     ++revision;
@@ -2787,7 +2808,6 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
     constexpr int engageStick = 16000, releaseStick = 8500;
     static unsigned previous;
     static bool draining;
-    static WORD nativeStickButton;
     static bool wasPaused;
     std::lock_guard<std::mutex> lock(guard);
     if (xbox_FramebufferTakeOptionsChange()) {
@@ -2798,16 +2818,18 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
         ++revision;
     }
     updatePromptStyle();
-    // Resume stops drawing the frontend without building a new screen. The
-    // last screen ID can still be Pause, so release its stick-to-D-pad routing
-    // on the first unpaused poll, before handling shortcuts or museum input.
+    // The last drawn screen can still be Pause. Check who owns input on
+    // every poll so a late menu redraw cannot take the stick back from Ash.
     const bool paused=*guest<unsigned>(0x163d21c)!=0;
-    if (wasPaused && !paused) {
-        nativeMenuInput=0;
-        nativeStickButton=0;
-        if (!visible.load()) waitForStickCenter=false;
-    }
+    const bool resumed=wasPaused && !paused;
     wasPaused=paused;
+    const bool inControl=!paused && recomp_player_view_visible() &&
+                         !wardrobeHoldsWorld.load() && !survival_reading();
+    const int requested=nativeMenuInput.load();
+    const int menuMode=menuStick.route(requested,resumed,visible.load(),inControl);
+    if (requested!=menuMode) nativeMenuInput=menuMode;
+    if (resumed) resumeCheck.begin("pause");
+    else if (requested && !menuMode) resumeCheck.begin("stale-menu");
     // The native Vibration screen (22) plays a short preview when switched on.
     const bool silencePause=paused && *guest<unsigned>(0x1634b44)!=0x16;
     ed_rumble_block(ED_RUMBLE_MENU, silencePause || visible.load() || survival_reading() ||
@@ -2832,7 +2854,7 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
     if (visible.load() && page==Page::codes) {
         magazine::input();
         draining=true;
-        waitForStickCenter=true;
+        menuStick.waitForCenter=true;
         previous=0;
         memset(&pad,0,sizeof pad);
         return;
@@ -2920,7 +2942,7 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
         portal.owner=playerActor();
         wardrobeHoldsWorld.store(true);
         vortexVisible.store(false);
-        waitForAcceptRelease=waitForStickCenter=true;
+        waitForAcceptRelease=menuStick.waitForCenter=true;
         visible.store(true);
         changePage(Page::costumes,equippedAsh.load());
         ++revision;
@@ -3015,8 +3037,9 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
     const int x = pad.sThumbLX, y = pad.sThumbLY;
     const int extent = std::max(std::abs(x), std::abs(y));
     const bool wasVisible = visible.load();
-    if (extent <= releaseStick) waitForStickCenter = false;
-    if (!wasVisible && waitForStickCenter) {
+    if (inControl) resumeCheck.sample(pad);
+    if (extent <= releaseStick) menuStick.waitForCenter = false;
+    if (!wasVisible && menuStick.waitForCenter) {
         pad.sThumbLX = 0;
         pad.sThumbLY = 0;
     }
@@ -3026,7 +3049,7 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
         // Open on this input poll, without synthesizing Start. Never
         // steal a held direction from a conversation, inventory or reward.
         if ((mapPress || spellsPress) && (!mapPress || gameMap.ready()) &&
-            !nativeMenuInput.load() &&
+            !menuMode &&
             playable() && playerHasControl(playerActor()) && !cinematicCameraActive() &&
             !*guest<unsigned>(0x16041d8) && !story_museum_active() &&
             *guest<int16_t>(playerActor()+0x110)>0 && portal.phase==PortalPhase::idle) {
@@ -3036,30 +3059,30 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
             }
             changePage(mapPress ? Page::map : Page::spells,0);
             previous=back|select|down|right;
-            waitForStickCenter=extent>releaseStick;
+            menuStick.waitForCenter=extent>releaseStick;
             quickReference=true;
             visible=true;
             ++revision;
             memset(&pad,0,sizeof pad);
             return;
         }
-        if (nativeMenuInput.load()) {
+        if (menuMode) {
             // On the retail pause screen Enter remains Start (resume).
-            if (nativeMenuInput.load()!=3 && enter) {
+            if (menuMode!=3 && enter) {
                 pad.wButtons &= ~XBOX_GAMEPAD_START;
                 pad.bAnalogButtons[XBOX_BUTTON_A] = 255;
             }
             if (xbox_FramebufferKeyDown(VK_ESCAPE)) pad.bAnalogButtons[XBOX_BUTTON_B] = 255;
-            if (extent <= releaseStick) nativeStickButton = 0;
-            if (!nativeStickButton && extent >= engageStick && !waitForStickCenter) {
-                if (std::abs(x)>std::abs(y)) nativeStickButton = x<0 ? XBOX_GAMEPAD_DPAD_LEFT : XBOX_GAMEPAD_DPAD_RIGHT;
-                else nativeStickButton = y<0 ? XBOX_GAMEPAD_DPAD_DOWN : XBOX_GAMEPAD_DPAD_UP;
+            if (extent <= releaseStick) menuStick.direction = 0;
+            if (!menuStick.direction && extent >= engageStick && !menuStick.waitForCenter) {
+                if (std::abs(x)>std::abs(y)) menuStick.direction = x<0 ? XBOX_GAMEPAD_DPAD_LEFT : XBOX_GAMEPAD_DPAD_RIGHT;
+                else menuStick.direction = y<0 ? XBOX_GAMEPAD_DPAD_DOWN : XBOX_GAMEPAD_DPAD_UP;
             }
             // Keep the direction present across every controller poll until
             // the stick centers. The frontend consumes its own button edges.
-            pad.wButtons |= nativeStickButton;
+            pad.wButtons |= menuStick.direction;
             pad.sThumbLX = pad.sThumbLY = 0;
-        } else nativeStickButton = 0;
+        } else menuStick.direction = 0;
         return;
     }
     if (xbox_FramebufferKeyDown(VK_UP) || (pad.wButtons & XBOX_GAMEPAD_DPAD_UP)) keys |= up;
@@ -3085,8 +3108,8 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
     unsigned edge = keys & ~previous; previous = keys;
     // Take one step along the dominant axis per tilt. A diagonal or a held
     // stick must not skip tabs or carry a move into a newly opened submenu.
-    if (wasVisible && !waitForStickCenter && extent >= engageStick) {
-        waitForStickCenter = true;
+    if (wasVisible && !menuStick.waitForCenter && extent >= engageStick) {
+        menuStick.waitForCenter = true;
         if (!(keys & (left|right|up|down))) {
             if (std::abs(x) > std::abs(y)) edge |= x < 0 ? left : right;
             else edge |= y < 0 ? down : up;
@@ -3125,9 +3148,10 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
     // Consume key-up too. Enter doubles as the title's Start button and A
     // fires actions. Neither should leak into gameplay when the panel closes.
     const bool isVisible = visible.load();
-    if (wasVisible != isVisible) waitForStickCenter = extent > releaseStick;
+    if (wasVisible != isVisible) menuStick.waitForCenter = extent > releaseStick;
+    if (quick && !isVisible) resumeCheck.begin(page==Page::map ? "map" : "spells");
     draining = isVisible || keys || (pad.wButtons & XBOX_GAMEPAD_START);
-    memset(&state->Gamepad,0,sizeof state->Gamepad);
+    controls::consumeMenuInput(pad,!wasVisible && inControl);
 }
 
 extern "C" void recomp_debug_level_begin() {
@@ -3159,6 +3183,8 @@ extern "C" void recomp_debug_level_begin() {
     storySpellShortcut=false;
     if (quickReference.exchange(false)) visible=false;
     nativeMenuInput = false;
+    menuStick = {};
+    resumeCheck = {};
     ++revision;
 }
 
@@ -3183,6 +3209,22 @@ extern "C" float recomp_debug_level_step(float step) {
     if (rush) boss_rush_tick(step,playerHasControl(actor),assisted,
                              actor ? *guest<int16_t>(actor+0x110) : -1);
     if (!playerHasControl(actor)) { lastPlayable = 0; return step; }
+    // One summary per resume. Compare the merged stick with the game's
+    // movement axes without logging button history or player coordinates.
+    if (resumeCheck.from) {
+        const bool received=*guest<float>(0x1604114)!=0.f || *guest<float>(0x1604118)!=0.f;
+        if ((resumeCheck.requested && received) || xbox_HostNowNs()>=resumeCheck.until) {
+            const int kind=ed_pad_family();
+            const char *mode=rush ? "boss" : survival_active() ? "survival" :
+                             story_museum_active() ? "museum" : arcadeClock ? "arcade" : "story";
+            xbox_log(XBOX_LOG_INFO,"INPUT","Resume from=%s mode=%s map=%u pad=%s swapped=%d movement=%s game_axes=%d",
+                resumeCheck.from,mode,*guest<unsigned>(0x163c6dc)+1,
+                kind==PAD_DS4 ? "DS4" : kind==PAD_DUALSENSE ? "DualSense" :
+                kind==PAD_XBOX ? "XInput" : "none", int(swapSticks),
+                resumeCheck.requested ? "detected" : "idle", int(received));
+            resumeCheck={};
+        }
+    }
     const uint32_t playerState=*guest<uint32_t>(0x1619bd8);
     if (!survival_active() && !rush && !story_museum_active() && playerState && !*guest<uint32_t>(0x165a040))
         achievements_sample(guest<char>(0x163e5a0),*guest<int16_t>(actor+0x110),

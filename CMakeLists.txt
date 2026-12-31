@@ -290,12 +290,7 @@ if(FFMPEG_EXECUTABLE)
 endif()
 
 # Link against the xboxrecomp umbrella target (all 6 runtime libraries)
-# Offline trigger evaluator, rcheevos 1433173220a7eaede6a9ed7a18e94117be1821e0.
-set(RC_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/third_party/rcheevos)
-file(GLOB RC_RULE_SOURCES CONFIGURE_DEPENDS "${RC_ROOT}/src/rcheevos/*.c")
-add_library(achievement_runtime STATIC ${RC_RULE_SOURCES} ${RC_ROOT}/src/rc_util.c
-    ${RC_ROOT}/src/rc_compat.c ${RC_ROOT}/src/rhash/md5.c)
-target_include_directories(achievement_runtime PUBLIC ${RC_ROOT}/include)
+include(src/achievements.cmake)
 target_sources(${PROJECT_NAME} PRIVATE src/achievements.cpp src/story_progress.cpp src/survival.cpp src/survival_music.cpp src/survival_pages.cpp src/survival_arena.cpp)
 target_link_libraries(${PROJECT_NAME} PRIVATE xboxrecomp achievement_runtime)
 

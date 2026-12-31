@@ -25,6 +25,7 @@ void game_audio_scene_gain(unsigned) {}
 static unsigned rushAwards, lastTime;
 static int clean, survival;
 extern "C" int survival_active() { return survival; }
+extern "C" void achievements_save_loaded() {}
 extern "C" void achievements_boss_rush_clear(unsigned duration,int unscathed) {
     ++rushAwards; lastTime=duration; clean=unscathed;
 }

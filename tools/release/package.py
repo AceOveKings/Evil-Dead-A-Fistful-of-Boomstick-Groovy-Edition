@@ -16,6 +16,8 @@ media/costumes/ashley-voice.akv media/costumes/jason-mask-shell.obj media/costum
 media/costumes/equip/ashley.wav media/costumes/equip/vortex-ashley.wav
 media/costumes/equip/vortex-caught-ashley.wav media/costumes/equip/vortex-open.wav
 media/crystal-lake/jason-face.png media/crystal-lake/jason-materials.png media/crystal-lake/lake-whisper.wav
+src/achievements.cmake recomplauncher-achievements.json
+third_party/recomp_achievements/LICENSE third_party/recomp_achievements/third_party/cjson/LICENSE
 third_party/rcheevos/LICENSE third_party/xboxrecomp/LICENSE third_party/xboxrecomp/NOTICE
 third_party/xboxrecomp/CONTRIBUTORS.md third_party/xboxrecomp/LICENSES/README.md
 third_party/xboxrecomp/LICENSES/LGPL-2.1.txt third_party/xboxrecomp/tools/recomp/data/win32_api_names.txt
@@ -29,6 +31,7 @@ media/costumes/*.dds assets/lake/opening-*.asf assets/lake/revival.asf
 recomp/*.edits recomp/translated.json recomp/labels.json recomp/functions.json
 recomp/identified_functions.json recomp/abi_functions.json recomp/disc.json recomp/xbe.sha256
 third_party/rcheevos/**/*.c third_party/rcheevos/**/*.h
+third_party/recomp_achievements/**/*.c third_party/recomp_achievements/**/*.h
 third_party/xboxrecomp/**/CMakeLists.txt third_party/xboxrecomp/**/*.c
 third_party/xboxrecomp/**/*.h third_party/xboxrecomp/tools/**/*.py
 """.split()

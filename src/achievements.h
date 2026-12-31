@@ -5,6 +5,9 @@
 extern "C" {
 #endif
 void achievements_init(const wchar_t *profile_directory);
+void achievements_frame(void);
+void achievements_save_loaded(void);
+void achievements_shutdown(void);
 void achievements_mark_assisted(void);
 int achievements_assisted(void);
 void achievements_level_begin(void);

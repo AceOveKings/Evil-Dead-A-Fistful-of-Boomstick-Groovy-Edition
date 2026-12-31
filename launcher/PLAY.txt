@@ -14,6 +14,10 @@ folder in Easy Setup. Play starts the game directly after import.
 RecompLauncher keeps a separate profile in recompdata\profile. Launching
 the standalone program normally still uses %LOCALAPPDATA%\xboxrecomp.
 
+Check Extras > Achievements for all 86 goals. RC11 also sends unlocks to
+RecompLauncher when started from your library. Profile credit depends on
+the hosted list being active. Existing unlocks count as earlier progress.
+
 The Windows launcher works offline. No Python installation, extra extractor,
 disc mounting, sign-in or developer tools are required. Allow at least 6 GB
 for imported files. Setup may take several minutes. Your original game

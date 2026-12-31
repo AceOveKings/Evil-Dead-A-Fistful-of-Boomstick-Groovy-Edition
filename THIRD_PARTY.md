@@ -13,6 +13,8 @@ The [bundled xboxrecomp runtime](third_party/xboxrecomp) is a customized snapsho
 
 The offline achievement evaluator includes [rcheevos](third_party/rcheevos), revision `1433173220a7eaede6a9ed7a18e94117be1821e0`, with its [MIT license](third_party/rcheevos/LICENSE). Progress is stored locally.
 
+RecompLauncher sessions use the [Recomp Achievements SDK](https://github.com/elripalda/RecompAchievements/tree/c7bea5445a337c4c394e7c222a2f777258717839) for code events. We build the event channel and the disabled RetroAchievements stubs against the existing rcheevos runtime. The Windows macro guard and the adapter for the older rcheevos read callback are local changes. The [SDK license](third_party/recomp_achievements/LICENSE) and [cJSON MIT notice](third_party/recomp_achievements/third_party/cjson/LICENSE) ship with the source.
+
 ## Setup dependencies
 
 Developer setup installs the packages in [requirements.txt](tools/release/requirements.txt). Capstone translates the executable with xboxrecomp. NumPy and Pillow build the local data files. The cutscene tools use ModernGL and glcontext. The imageio-ffmpeg package provides FFmpeg for processing the local movies. Source builds install these packages in a private Python environment. Their license files and package metadata are available there.

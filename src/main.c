@@ -10,6 +10,7 @@
 #endif
 #include <dbghelp.h>
 #include "debug_menu.h"
+#include "achievements.h"
 #include "frontend_settings.h"
 #include "game_window.h"
 #include "controller_rumble.h"
@@ -516,6 +517,12 @@ static BOOL prepare_playtest_profile(wchar_t directory[MAX_PATH], char utf8[MAX_
 }
 #endif
 
+static void shutdown_host_services(void)
+{
+    ed_rumble_shutdown();
+    achievements_shutdown();
+}
+
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
                    LPSTR lpCmdLine, int nCmdShow)
 {
@@ -679,7 +686,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
     /* Step 3: Initialize Xbox kernel */
     printf("Initializing Xbox kernel replacement...\n");
-    recomp_exit_hook_set_cleanup(ed_rumble_shutdown);
+    recomp_exit_hook_set_cleanup(shutdown_host_services);
     xbox_kernel_init();
     /* Evil Dead's XDK D3D fence releases write the device's push-buffer GET
      * value at this guest address. The NV2A executor uses it to wake the
@@ -751,7 +758,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     printf("\nGame returned. Cleaning up...\n");
 
     /* Cleanup */
-    ed_rumble_shutdown();
+    shutdown_host_services();
     xbox_kernel_shutdown();
     xbox_MemoryLayoutShutdown();
     free(xbe_data);

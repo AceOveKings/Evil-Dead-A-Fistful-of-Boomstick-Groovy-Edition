@@ -3,6 +3,8 @@
 #include "boss_rush.h"
 #include "survival.h"
 #include "rc_runtime.h"
+#include "rl_achievements.h"
+#include <cstdlib>
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -116,7 +118,8 @@ struct Tracker {
     std::wstring file;
     std::deque<int> notices;
     uint64_t nextNotice=0, nextRetry=0;
-    bool ready=false;
+    bool ready=false, reporting=false, restoredInventory=false;
+    std::bitset<count> earlier, live, carried;
     ~Tracker() { if (ready) rc_runtime_destroy(&runtime); }
 } tracker;
 std::mutex guard;
@@ -146,14 +149,30 @@ void persist(unsigned index) {
 uint32_t RC_CCONV readSignal(uint32_t address,uint32_t,void *) {
     return address<tracker.signals.size() ? tracker.signals[address] : 0;
 }
+// Use the stable, one-based profile IDs. Titles may change or stay hidden.
+// A player can legitimately earn an imported achievement again in a live run.
+void report(unsigned index, bool previous) {
+    if (!tracker.reporting || tracker.live.test(index)) return;
+    char name[32];
+    snprintf(name,sizeof name,"boomstick_%03u",index+1);
+    if (previous) {
+        if (!tracker.earlier.test(index)) rl_ach_event_earlier(name);
+        tracker.earlier.set(index);
+    } else {
+        rl_ach_event(name);
+        tracker.live.set(index);
+    }
+}
 void RC_CCONV onEvent(const rc_runtime_event_t *e) {
     if (e->type!=RC_RUNTIME_EVENT_ACHIEVEMENT_TRIGGERED || !e->id || e->id>count) return;
     unsigned index=e->id-1;
+    report(index,tracker.carried.test(index));
     if (tracker.earned.test(index)) return;
     tracker.earned.set(index);
     tracker.pendingWrite.set(index);
     persist(index);
-    tracker.notices.push_back(static_cast<int>(index));
+    if (!tracker.reporting || !rl_ach_connected() || !rl_ach_quiet_toasts())
+        tracker.notices.push_back(static_cast<int>(index));
 }
 bool assistedLevel=false;
 void evaluate() {
@@ -179,10 +198,18 @@ extern "C" void achievements_init(const wchar_t *directory) {
         GetPrivateProfileIntW(L"Rewards",L"HailToTheKingExhibit",0,tracker.file.c_str())==1;
     rc_runtime_init(&tracker.runtime);
     tracker.ready=true;
+    const char *session=std::getenv("RL_SESSION"), *test=std::getenv("RL_ACH_TEST");
+    tracker.reporting=(session && *session) || (test && *test);
+    if (tracker.reporting) {
+        rl_ach_set_info("evil-dead-a-fistful-of-boomstick-groovy-edition","1.0.0-rc11");
+        // Code events only. Never give the launcher a memory reader.
+        rl_ach_init("",nullptr,nullptr);
+    }
     for (unsigned i=0;i<count;++i) {
         if (!tracker.file.empty() && GetPrivateProfileIntW(L"Unlocked",std::to_wstring(i+1).c_str(),0,tracker.file.c_str())==1) {
             tracker.earned.set(i);
-            continue;
+            if (!tracker.reporting) continue;
+            report(i,true);
         }
         int status=rc_runtime_activate_achievement(&tracker.runtime,i+1,goals[i].rule.c_str(),nullptr,0);
         if (status<0) fprintf(stderr,"Achievement %u rule error %d\n",i+1,status);
@@ -190,8 +217,25 @@ extern "C" void achievements_init(const wchar_t *directory) {
     tracker.wardrobe = wardrobeFrom(tracker.earned);
     evaluate(); // Arm rules on a neutral frame before the first game event.
 }
+extern "C" void achievements_frame() {
+    std::lock_guard<std::mutex> lock(guard);
+    if (tracker.reporting) rl_ach_frame();
+}
+extern "C" void achievements_save_loaded() {
+    std::lock_guard<std::mutex> lock(guard);
+    if (!tracker.reporting) return;
+    rl_ach_save_loaded();
+    // Inventory goals found on the first sample came from the restored save.
+    tracker.restoredInventory=true;
+}
+extern "C" void achievements_shutdown() {
+    std::lock_guard<std::mutex> lock(guard);
+    if (tracker.reporting) rl_ach_shutdown();
+    tracker.reporting=false;
+}
 extern "C" void achievements_mark_assisted() {
     std::lock_guard<std::mutex> lock(guard);
+    if (!assistedLevel && tracker.reporting) rl_ach_casual("cheats");
     assistedLevel=true;
     // A later clean level must never evaluate inventory sampled with cheats.
     tracker.signals.fill(0);
@@ -203,6 +247,12 @@ extern "C" int achievements_assisted() {
 extern "C" void achievements_level_begin() {
     std::lock_guard<std::mutex> lock(guard);
     assistedLevel=false;
+    if (tracker.ready && tracker.reporting) {
+        // Re-arm imported goals on a neutral frame for clean replays.
+        tracker.signals.fill(0);
+        rc_runtime_reset(&tracker.runtime);
+        evaluate();
+    }
     observedMap=0; lastHealth=-1; hurt=false;
 }
 extern "C" void achievements_player_hurt() {
@@ -226,7 +276,16 @@ extern "C" void achievements_sample(const char *map,int health,unsigned maxHealt
     // EDMap2 through EDMap5 each place one vessel of each kind. EDMap6's
     // native full-capacity loadout sets these two meters to 1600 and 200.
     values[4]=maxHealth>=1600; values[5]=maxMana>=200.f; values[6]=arsenal; values[7]=book;
+    // A full inventory restored from a save can span multiple chapters.
+    // A new level alone must not promote those goals to live unlocks.
+    if (tracker.reporting) {
+        for (unsigned i=0;i<4;++i) {
+            if (!values[4+i]) tracker.carried.reset(fullHealth+i);
+            else if (tracker.restoredInventory) tracker.carried.set(fullHealth+i);
+        }
+    }
     if (values!=tracker.signals) { tracker.signals=values; evaluate(); }
+    tracker.restoredInventory=false;
 }
 extern "C" void achievements_campaign_clear(const char *map) {
     if (story_museum_active()) return;

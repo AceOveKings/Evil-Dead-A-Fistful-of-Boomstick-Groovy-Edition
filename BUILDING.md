@@ -31,6 +31,14 @@ RecompLauncher keeps its own saves and settings under `recompdata\profile`. Your
 
 The game files live in `recompdata\Boomstick`. Updates can reuse the verified disc files there. Setup writes `recompdata\Setup.log`. The runtime writes `recompdata\Boomstick\xbox_kernel.log`. Only the profile is listed for save backups.
 
+### Recomp Achievements
+
+[The event list](recomplauncher-achievements.json) uses the existing one-based IDs in the player's profile. Keep the IDs and event names stable when adding goals. This file is for RecompLauncher’s List Builder. The launcher hosts the approved version. Keep the catalog ID and release version in `rl_ach_set_info` current when preparing a release.
+
+The SDK runs only for `RL_SESSION` or an explicit SDK test. The game reports imported unlocks as earlier progress. An eligible replay can earn them live. A gameplay cheat blocks awards for that level and marks the session casual. Big Head Mode and Bloodbath are cosmetic. The SDK gets no console memory reader. If the launcher handles notifications, the game still shows costume unlocks.
+
+Run the `recomp_achievements` CTest to check all 86 event names and the Windows pipe with a temporary profile. To inspect events in a standalone test, set `RL_ACH_TEST` to the absolute path of the list and `RL_ACH_TEST_LOG` to a writable log path for that process.
+
 ## Launcher options
 
 Open **Options** with the gear, **O**, **Menu** on Xbox or **Options** on PlayStation. Display, graphics, game audio, controller bindings and interface settings share the game’s profile. **Save changes** applies edits to the next play session. **Cancel** discards changes. The launcher refreshes its settings when you return from the game.
