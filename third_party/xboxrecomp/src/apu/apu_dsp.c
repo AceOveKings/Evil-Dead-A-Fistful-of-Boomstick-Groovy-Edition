@@ -23,10 +23,17 @@
  */
 
 #include "apu_state.h"
+#include "apu.h"
 #include "fpconv.h"
 
 #include <stdlib.h>
 #include <string.h>
+
+static APUStereoMix title_stereo_mix;
+void apu_set_stereo_mix(APUStereoMix mix)
+{
+    title_stereo_mix = mix;
+}
 
 /* ── DSP command doorbell acknowledgement ────────────────────────────────
  *
@@ -232,53 +239,22 @@ void mcpx_apu_update_dsp_preference(MCPXAPUState *d)
 void mcpx_apu_dsp_frame(MCPXAPUState *d,
                          float mixbins[NUM_MIXBINS][NUM_SAMPLES_PER_FRAME])
 {
-    /* Bypass DSP: take mixbin 0 (front-left) and mixbin 1 (front-right)
-     * and write them directly to the monitor frame buffer as the final
-     * EP output.
-     *
-     * The Xbox DirectSound typically routes:
-     *   Mixbin 0 = Front Left
-     *   Mixbin 1 = Front Right
-     *   Mixbin 2 = Center (often unused in stereo)
-     *   Mixbin 3 = LFE
-     *   Mixbin 4-5 = Rear L/R
-     *
-     * For stereo output, bins 0 and 1 are what we want.
-     */
-
     int off = (d->ep_frame_div % 8) * NUM_SAMPLES_PER_FRAME;
 
     if (d->monitor.point != MCPX_APU_DEBUG_MON_VP) {
+        float stereo[NUM_SAMPLES_PER_FRAME][2];
+        const int all = mcpx_apu_mixdown_all();
+        const int custom = all && title_stereo_mix != NULL;
+        if (custom)
+            title_stereo_mix(mixbins, stereo);
         for (int i = 0; i < NUM_SAMPLES_PER_FRAME; i++) {
-            /* Bins 2..31 used to be computed and then dropped on the floor.
-             * On hardware the GP and EP mix the submixes down; here they are
-             * stubs, so thirty of thirty-two bins were discarded every frame
-             * with no counter anywhere to say so.
-             *
-             * Measured on Jet Set Radio Future, one 200 s gameplay run, with
-             * a positive control moving beside it:
-             *
-             *     [APU-BIN] 2D heard=557466 lost=0
-             *               3D heard=0      lost=377768
-             *               lost by bin: 6,7,8,9,10
-             *
-             * 557,466 music voice-frames heard and none lost; 377,768 effect
-             * voice-frames produced correctly and thrown away. The title's 3D
-             * positional voices -- its sound effects -- are routed to bins 6
-             * to 10 by the guest's own V0BIN..V3BIN, and music on 2D voices
-             * lands in bins 0 and 1, which is why the music was always
-             * audible and no effect ever was. Every instrument upstream of
-             * this line read healthy.
-             *
-             * Gating the HRTF submix override was tried first and did not fix
-             * it, so the defect is the width of this mixdown and nothing else.
-             *
-             * Even bins left, odd bins right, which preserves the stereo
-             * pairing the guest set up -- bins 6/7 and 8/9 arrive with matched
-             * counts. This is not what a real EP does; it is the cheapest
-             * mixdown that stops discarding audio. */
             float left, right;
-            if (mcpx_apu_mixdown_all()) {
+            if (custom) {
+                left = stereo[i][0];
+                right = stereo[i][1];
+            } else if (all) {
+                /* Without a title mapping, retain the paired-bin fallback.
+                 * Positional effects can live entirely outside bins 0/1. */
                 left = 0.0f;
                 right = 0.0f;
                 for (int b = 0; b < NUM_MIXBINS; ++b) {

@@ -20,6 +20,11 @@ void apu_set_voice_filter(APUVoiceFilter filter);
 typedef void (*APUVoiceMeter)(unsigned slot,const float (*frames)[2],unsigned count,float gain);
 void apu_set_voice_meter(APUVoiceMeter meter);
 
+/* Optional title-specific stereo mapping of the 32 VP bins. The callback
+ * writes one block of 32 stereo frames before the normal output clamp. */
+typedef void (*APUStereoMix)(const float bins[32][32], float frames[32][2]);
+void apu_set_stereo_mix(APUStereoMix mix);
+
 /* Optional replacement for one mono Xbox ADPCM block, before resampling.
  * The buffer is a private 36-byte copy. The address identifies repeated reads
  * within the same buffer or stream segment. */

@@ -1,4 +1,5 @@
 #include "campaign_audio.h"
+#include <cmath>
 #include <cstdio>
 #include <limits>
 
@@ -6,6 +7,55 @@
 
 int main() {
     using namespace game_audio;
+    CHECK(game_retry_saw_motor(1, -2.4f, 0, 0));
+    CHECK(game_retry_saw_motor(1, 0.f, 0, 0));
+    CHECK(!game_retry_saw_motor(1, 18.f, 0, 0));
+    CHECK(!game_retry_saw_motor(0, -2.4f, 0, 0));
+    CHECK(!game_retry_saw_motor(1, -2.4f, 1, 0));
+    CHECK(!game_retry_saw_motor(1, -2.4f, 0, 1));
+    CHECK(!game_retry_saw_motor(1, -1000.f, 0, 0));
+
+    // A single center send is the entire Downtown conversation. A parity
+    // fold would put all of it in the left speaker, even with a mono source.
+    StereoMix mix;
+    float bins[32][32]{}, output[32][2]{};
+    for (auto &sample : bins[2]) sample = .122f;
+    mix.render(bins, output, false);
+    for (auto &frame : output) CHECK(frame[0] == .122f && frame[1] == frame[0]);
+    for (int n = 0; n < 46; ++n) mix.render(bins, output, true);
+    for (auto &frame : output) {
+        CHECK(frame[0] == frame[1]);
+        CHECK(std::abs(frame[0] - recoveryGain) < .00001f);
+    }
+    // Camera changes and overlapping shouts must not tilt the speech or
+    // hard-mute left/right effects. Background returns gradually on skip.
+    bins[0][0] = .5f;
+    bins[7][0] = -.25f;
+    mix.render(bins, output, true);
+    CHECK(std::abs(output[0][0] - (recoveryGain + .3f)) < .00001f);
+    CHECK(std::abs(output[0][1] - (recoveryGain - .15f)) < .00001f);
+    std::memset(bins[2], 0, sizeof(bins[2]));
+    mix.render(bins, output, false);
+    CHECK(output[0][0] >= .3f && output[0][0] < .301f);
+    for (int n = 0; n < 601; ++n) mix.render(bins, output, false);
+    CHECK(output[0][0] == .5f && output[0][1] == -.25f);
+    CHECK(output[1][0] == 0 && output[1][1] == 0);
+    // Shared effect return, bass and front/rear pairs.
+    bins[10][1] = .25f;
+    bins[3][2] = .125f;
+    bins[4][3] = .25f;
+    bins[5][3] = -.5f;
+    bins[0][4] = .2f;
+    bins[1][4] = -.2f;
+    mix.render(bins, output, false);
+    CHECK(output[1][0] == .125f && output[1][1] == .125f);
+    CHECK(output[2][0] == .0625f && output[2][1] == .0625f);
+    CHECK(output[3][0] == .25f && output[3][1] == -.5f);
+    CHECK(output[4][0] == .2f && output[4][1] == -.2f);
+    std::memset(bins, 0, sizeof(bins));
+    mix.render(bins, output, true);
+    for (auto &frame : output) CHECK(frame[0] == 0 && frame[1] == 0);
+
     CivilianCalls calls;
     CHECK(!calls.allow(1, -678, -3, 421, false, 0));
     CHECK(!calls.allow(1, 160, 0, 120, false, 0));

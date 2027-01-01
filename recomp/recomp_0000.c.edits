@@ -1,8 +1,9 @@
-@@ 8 -0 +10 @@
+@@ 8 -0 +11 @@
 #include "frontend_settings.h"
 #include "achievements.h"
 #include "jason_arcade.h"
 #include "ash_sword.h"
+#include "campaign_audio.h"
 #include "player_controls.h"
 #include "story_progress.h"
 #include "boss_rush.h"
@@ -101,10 +102,19 @@
     if (recomp_sword_sound(eax, ecx, MEM32(esp+0x10))) goto loc_00016815;
 @@ 20427 -0 +1 @@
     if (recomp_sword_quiet_motor()) goto loc_00018D74; /* native stop of the existing motor voice */
+@@ 20456 -0 +2 @@
+    if (game_retry_saw_motor(MEM32(0x1657DE0), MEMF(0x15FF40), MEM32(0x1609E20), MEM32(0x163D21C)))
+        goto loc_00018D25;
 @@ 21439 -0 +1 @@
     if (recomp_sword_quiet_motor()) goto loc_00018D74; /* native stop of the existing motor voice */
+@@ 21468 -0 +2 @@
+    if (game_retry_saw_motor(MEM32(0x1657DE0), MEMF(0x15FF40), MEM32(0x1609E20), MEM32(0x163D21C)))
+        goto loc_00018D25;
 @@ 22419 -0 +1 @@
     if (recomp_sword_quiet_motor()) goto loc_00018D74; /* native stop of the existing motor voice */
+@@ 22448 -0 +2 @@
+    if (game_retry_saw_motor(MEM32(0x1657DE0), MEMF(0x15FF40), MEM32(0x1609E20), MEM32(0x163D21C)))
+        goto loc_00018D25;
 @@ 48008 -1 +1 @@
     MEM32(0x16040A8) = story_equipment_slot(4);
 @@ 48939 -1 +1 @@

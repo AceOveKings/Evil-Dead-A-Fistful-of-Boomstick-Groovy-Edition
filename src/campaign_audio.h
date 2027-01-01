@@ -6,12 +6,52 @@ extern "C"
 #endif
 int game_music_stalled(uint32_t track, uint32_t cursor, int blocked);
 
+// Called only when the equipped saw's native voice check failed. A normal
+// unequip clears the handle. If the mixer lost a running loop after the
+// 20-second start window, allow the game's own guarded start path to retry.
+static inline int game_retry_saw_motor(uint32_t handle, float remaining, uint32_t scene, uint32_t paused) {
+    return handle && !scene && !paused && remaining <= 0.f && remaining != -1000.f;
+}
+
 #ifdef __cplusplus
 #include "sound_event.h"
 #include <algorithm>
 #include <cstring>
 
 namespace game_audio {
+// Boomstick routes scripted voices solely to the Xbox center channel.
+// Match the usual 0.7-volume dialogue send after the VP's headroom when
+// resuming a stalled line through the separate software mixer.
+constexpr float speechBoost = 1.5f;
+constexpr float recoveryGain = .122f * speechBoost;
+
+struct StereoMix {
+    float speech = 0.f;
+
+    void render(const float bins[32][32], float out[32][2], bool talking) {
+        // The 3D voices send to 6/7 and 8/9, plus a shared effects send
+        // on 10. Split that send and the bass evenly. Leave paired channels
+        // separate so off-screen effects and stereo music keep their pan.
+        for (unsigned i = 0; i < 32; ++i) {
+            float left = bins[0][i] + bins[4][i] + bins[6][i] + bins[8][i];
+            float right = bins[1][i] + bins[5][i] + bins[7][i] + bins[9][i] + bins[11][i];
+            for (unsigned b = 12; b < 32; b += 2) {
+                left += bins[b][i];
+                right += bins[b+1][i];
+            }
+            const float shared = .5f * (bins[3][i] + bins[10][i]);
+            // At 48 kHz, make room for the first word over 30 ms and
+            // release over 400 ms to bridge brief gaps between speakers.
+            speech = talking ? std::min(1.f, speech + 1.f / 1440)
+                             : std::max(0.f, speech - 1.f / 19200);
+            const float background = 1.f - .4f * speech;
+            const float center = bins[2][i] * (1.f + (speechBoost - 1.f) * speech);
+            out[i][0] = center + background * (left + shared);
+            out[i][1] = center + background * (right + shared);
+        }
+    }
+};
+
 // One mono Xbox ADPCM block holds 64 samples. The VP reads it several
 // times as it resamples. Only a change of address consumes another block.
 // A recycled buffer can start at the tail, wrap or resubmit stale bytes.

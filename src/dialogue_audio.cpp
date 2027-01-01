@@ -128,6 +128,11 @@ void setBank(unsigned b) {
         variants += 36 * cnt;
     }
 }
+void mixStereo(const float bins[32][32], float out[32][2]) {
+    static game_audio::StereoMix mix;
+    mix.render(bins, out, inScene.load(std::memory_order_relaxed) &&
+                          wanted.load(std::memory_order_acquire) != 0);
+}
 void meter(unsigned slot, const float (*samples)[2], unsigned n, float gain) {
     if (slot >= 256 || gain <= .00001f)
         return;
@@ -217,6 +222,7 @@ void reportPlayback(uint64_t now) {
 void dialogue_audio_init() {
     trace = std::getenv("RECOMP_TRACE_ASH_VOICE") != nullptr;
     apu_set_voice_meter(meter);
+    apu_set_stereo_mix(mixStereo);
 }
 extern "C" void dialogue_audio_end_cue() { clearLine(); }
 extern "C" void dialogue_audio_begin_cue(uint32_t ptr) {
@@ -416,7 +422,7 @@ void dialogue_audio_tick(bool active, bool paused, bool campaign) {
     v->pcm_bytes = uint32_t(pcm.size() * 2);
     v->sample_rate = t.rate;
     v->num_channels = 1;
-    v->volume = .61f * fx;
+    v->volume = game_audio::recoveryGain * fx;
     apu_mixer_set_position(channel, uint32_t(offset * sizeof(int16_t)));
     apu_mixer_play(channel, 0);
     xbox_log(XBOX_LOG_INFO, "AUDIO", "Dialogue recovered map=%u offset_ms=%u", bank,
