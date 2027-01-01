@@ -53,17 +53,17 @@ extern ptrdiff_t xbox_GetMemoryOffset(void);
 
 static volatile LONG s_fb_running;
 static volatile LONG s_client_extent;
-static volatile LONG s_left_click;
+static volatile LONG s_left_click, s_menu_move;
 /* Optional menu input. Queue key edges before the keyboard is folded into
  * a virtual pad. Text entry needs order, repeated letters and short taps. */
 static SRWLOCK menu_lock=SRWLOCK_INIT;
 static unsigned char menu_keys[32];
 static unsigned menu_read, menu_write;
 static int menu_listening;
-void xbox_FramebufferMenuKeys(int enabled)
+void xbox_FramebufferMenuKeys(int mode)
 {
     AcquireSRWLockExclusive(&menu_lock);
-    menu_listening=enabled;
+    menu_listening=mode;
     menu_read=menu_write=0;
     ReleaseSRWLockExclusive(&menu_lock);
 }
@@ -78,6 +78,20 @@ unsigned xbox_FramebufferTakeLeftClick(void)
 {
     return (unsigned)InterlockedExchange(&s_left_click, 0);
 }
+unsigned xbox_FramebufferTakeMenuMove(void)
+{
+    return (unsigned)InterlockedExchange(&s_menu_move, 0);
+}
+/* The bindings editor also needs short mouse taps and modifier keys.
+ * Keep these out of the cheat menu's text queue. */
+static void fb_queue_menu_key(unsigned vk, int binding_only)
+{
+    AcquireSRWLockExclusive(&menu_lock);
+    if ((menu_listening==XBOX_MENU_KEYS_BINDINGS || (menu_listening==XBOX_MENU_KEYS_TEXT && !binding_only)) &&
+        menu_write-menu_read<sizeof menu_keys)
+        menu_keys[menu_write++ % sizeof menu_keys]=(unsigned char)vk;
+    ReleaseSRWLockExclusive(&menu_lock);
+}
 unsigned xbox_FramebufferClientExtent(void)
 {
     unsigned extent = (unsigned)InterlockedCompareExchange(&s_client_extent,0,0);
@@ -85,6 +99,32 @@ unsigned xbox_FramebufferClientExtent(void)
     return MAKELONG(GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN));
 }
 static volatile LONG s_desktop_input, s_desktop_buttons, s_controller_cursor;
+/* The input thread requests a mode. Only the window thread owns the clip.
+ * Accumulate counts until the camera actually updates, independently of
+ * how often the game polls the pad or presents interpolated frames. */
+static volatile LONG s_look_requested, s_mouse_dx, s_mouse_dy, s_mouse_wheel;
+static BOOL s_mouse_clipped, s_mouse_raw;
+static POINT s_mouse_restore, s_mouse_center;
+
+void xbox_FramebufferMouseLook(int enabled)
+{
+    if (InterlockedExchange(&s_look_requested, enabled != 0) != (enabled != 0)) {
+        InterlockedExchange(&s_left_click, 0);
+        InterlockedExchange(&s_menu_move, 0);
+        InterlockedExchange(&s_mouse_dx, 0);
+        InterlockedExchange(&s_mouse_dy, 0);
+        InterlockedExchange(&s_mouse_wheel, 0);
+    }
+}
+void xbox_FramebufferTakeMotion(int *dx, int *dy)
+{
+    *dx = InterlockedExchange(&s_mouse_dx, 0);
+    *dy = InterlockedExchange(&s_mouse_dy, 0);
+}
+int xbox_FramebufferTakeWheel(void)
+{
+    return InterlockedExchange(&s_mouse_wheel, 0);
+}
 unsigned xbox_FramebufferDesktopButtonPresses(void)
 {
     return (unsigned)InterlockedCompareExchange(&s_desktop_buttons,0,0);
@@ -92,6 +132,7 @@ unsigned xbox_FramebufferDesktopButtonPresses(void)
 void xbox_FramebufferControllerCursor(int controller)
 {
     InterlockedExchange(&s_controller_cursor,controller != 0);
+    if (controller) InterlockedExchange(&s_menu_move,0);
 }
 static void (*s_focus_listener)(int);
 void xbox_FramebufferSetFocusListener(void (*listener)(int))
@@ -160,6 +201,9 @@ void xbox_FramebufferMovieVisible(int visible)
 {
     AcquireSRWLockExclusive(&s_movie_lock);
     InterlockedExchange(&s_movie_visible, visible);
+    /* A click during a video belongs to the video, never the next menu. */
+    InterlockedExchange(&s_left_click, 0);
+    InterlockedExchange(&s_menu_move, 0);
     if (visible) s_movie_dirty = 1;
     else {
         free(s_movie_frame.pixels);
@@ -603,10 +647,44 @@ static int fb_apply_window_mode(HWND h)
 /* Win32 owns the cursor on the window thread. Refresh it on device switches
  * even when the pointer is stationary. The caption, borders and desktop keep
  * their normal cursor handling. */
+static void fb_release_mouse(HWND h)
+{
+    if (s_mouse_clipped) {
+        s_mouse_clipped = FALSE;
+        ClipCursor(NULL);
+        if (GetForegroundWindow() == h) SetCursorPos(s_mouse_restore.x, s_mouse_restore.y);
+        SetCursor(LoadCursorA(NULL,IDC_ARROW));
+    }
+    InterlockedExchange(&s_mouse_dx, 0);
+    InterlockedExchange(&s_mouse_dy, 0);
+    InterlockedExchange(&s_mouse_wheel, 0);
+}
+
 static void fb_update_client_cursor(HWND h)
 {
     static int previous = -1;
-    const int hide = InterlockedCompareExchange(&s_controller_cursor,0,0) && GetForegroundWindow() == h;
+    const BOOL focused = GetForegroundWindow()==h && GetFocus()==h && !IsIconic(h);
+    const BOOL pad = InterlockedCompareExchange(&s_controller_cursor,0,0) != 0;
+    if (focused && s_look_requested && !pad) {
+        RECT r;
+        if (GetClientRect(h,&r) && r.right>1 && r.bottom>1) {
+            POINT center = { r.right/2, r.bottom/2 };
+            ClientToScreen(h,&center);
+            if (!s_mouse_clipped || center.x!=s_mouse_center.x || center.y!=s_mouse_center.y) {
+                if (!s_mouse_clipped) GetCursorPos(&s_mouse_restore);
+                s_mouse_center=center;
+                if (s_mouse_raw) {
+                    r.left=center.x; r.top=center.y;
+                    r.right=center.x+1; r.bottom=center.y+1;
+                } else {
+                    MapWindowPoints(h,NULL,(POINT *)&r,2);
+                }
+                s_mouse_clipped=ClipCursor(&r);
+                if (s_mouse_clipped) SetCursorPos(center.x,center.y);
+            }
+        }
+    } else if (s_mouse_clipped) fb_release_mouse(h);
+    const int hide = (pad || s_mouse_clipped) && focused;
     if (previous == hide) return;
     previous = hide;
     POINT p;
@@ -619,14 +697,55 @@ static void fb_update_client_cursor(HWND h)
 }
 static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
-    static POINT last_mouse;
+    static POINT last_mouse, menu_mouse;
     static BOOL have_mouse;
     static BOOL app_active, minimized;
     static int reported_focus = -1;
     static BOOL sizing;
+    if (m == WM_CREATE) {
+        /* Foreground only. Keep normal mouse messages for buttons and menus.
+         * Never take over the optional standalone raw input adapter. */
+        const char *legacy = getenv("RECOMP_MKB");
+        const char *keyboard = getenv("RECOMP_KEYBOARD");
+        if (keyboard && *keyboard && *keyboard!='0' && (!legacy || *legacy!='1')) {
+            RAWINPUTDEVICE device = { 1, 2, 0, h };
+            s_mouse_raw=RegisterRawInputDevices(&device,1,sizeof device);
+        }
+    }
+    if (m == WM_INPUT) {
+        if (s_look_requested && GET_RAWINPUT_CODE_WPARAM(w)==RIM_INPUT &&
+            GetForegroundWindow()==h && GetFocus()==h) {
+            RAWINPUT raw;
+            UINT size=sizeof raw;
+            if (GetRawInputData((HRAWINPUT)l,RID_INPUT,&raw,&size,sizeof(RAWINPUTHEADER))==sizeof raw &&
+                raw.header.dwType==RIM_TYPEMOUSE) {
+                const RAWMOUSE *mouse=&raw.data.mouse;
+                if (mouse->usFlags & MOUSE_MOVE_ABSOLUTE) {
+                    /* Remote desktops and some tablets report only positions. */
+                    if (s_mouse_raw) { s_mouse_raw=FALSE; fb_release_mouse(h); }
+                } else if (s_mouse_raw && (mouse->lLastX || mouse->lLastY)) {
+                    InterlockedExchangeAdd(&s_mouse_dx,mouse->lLastX);
+                    InterlockedExchangeAdd(&s_mouse_dy,mouse->lLastY);
+                    InterlockedIncrement(&s_desktop_input);
+                    xbox_FramebufferControllerCursor(0);
+                }
+            }
+        }
+        return DefWindowProcA(h,m,w,l);
+    }
+    if (m==WM_KILLFOCUS || (m==WM_ACTIVATEAPP && !w) || (m==WM_SIZE && w==SIZE_MINIMIZED) ||
+        m==WM_CLOSE || m==WM_DESTROY || m==WM_ENTERSIZEMOVE) {
+        fb_release_mouse(h);
+        have_mouse=FALSE;
+    }
+    if (m==WM_MOUSEACTIVATE && s_look_requested && LOWORD(l)==HTCLIENT)
+        return MA_ACTIVATEANDEAT; /* Clicking back into the game must not fire. */
     /* Consume before both the text-entry queue and the virtual gamepad. */
     if (s_launcher_listener && w == VK_F1 && (m == WM_KEYDOWN || m == WM_KEYUP)) {
-        if (m == WM_KEYDOWN && !(l & (1u << 30))) s_launcher_listener(h, 0);
+        if (m == WM_KEYDOWN && !(l & (1u << 30))) {
+            fb_release_mouse(h);
+            s_launcher_listener(h, 0);
+        }
         return 0;
     }
     if (m == FB_PAD_LAUNCHER) {
@@ -658,17 +777,36 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
     }
     if (m == WM_SETCURSOR && LOWORD(l) == HTCLIENT && GetForegroundWindow() == h &&
-        InterlockedCompareExchange(&s_controller_cursor,0,0)) {
+        (s_mouse_clipped || InterlockedCompareExchange(&s_controller_cursor,0,0))) {
         SetCursor(NULL);
         return TRUE;
     }
     if (m == WM_MOUSEMOVE && GetForegroundWindow() == h) {
         POINT point = {(short)LOWORD(l), (short)HIWORD(l)};
+        if (s_mouse_clipped) {
+            have_mouse=FALSE;
+            if (!s_mouse_raw && s_look_requested) {
+                POINT current;
+                if (GetCursorPos(&current) && (current.x!=s_mouse_center.x || current.y!=s_mouse_center.y)) {
+                    InterlockedExchangeAdd(&s_mouse_dx,current.x-s_mouse_center.x);
+                    InterlockedExchangeAdd(&s_mouse_dy,current.y-s_mouse_center.y);
+                    SetCursorPos(s_mouse_center.x,s_mouse_center.y);
+                    InterlockedIncrement(&s_desktop_input);
+                }
+            }
+            return 0;
+        }
         if (have_mouse && (abs(point.x-last_mouse.x) >= 3 || abs(point.y-last_mouse.y) >= 3)) {
             InterlockedIncrement(&s_desktop_input);
             xbox_FramebufferControllerCursor(0);
             last_mouse = point;
         }
+        /* Windows can post WM_MOUSEMOVE over an idle pointer. Consume real
+         * movement once so keyboard and pad navigation keep their selection. */
+        if (!s_look_requested && !s_controller_cursor && !s_movie_visible && point.x>=0 && point.y>=0 &&
+            (!have_mouse || point.x!=menu_mouse.x || point.y!=menu_mouse.y))
+            InterlockedExchange(&s_menu_move,MAKELONG(point.x+1,point.y+1));
+        menu_mouse=point;
         if (!have_mouse) last_mouse = point;
         have_mouse = TRUE;
     } else if (m == WM_KILLFOCUS || m == WM_SETFOCUS) {
@@ -691,6 +829,9 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     if (m == WM_SYSKEYDOWN && w == VK_RETURN)
         return 0;                       /* auto-repeat of Alt+Enter */
     switch (m) {
+    case WM_MOUSEWHEEL:
+        if (GetForegroundWindow()==h) InterlockedExchangeAdd(&s_mouse_wheel,GET_WHEEL_DELTA_WPARAM(w));
+        return 0;
     case WM_CLOSE:
     case WM_DESTROY:
         InterlockedExchangePointer(&s_launcher_target, NULL);
@@ -715,12 +856,9 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
 
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
-        if (m==WM_KEYDOWN && w<256 && !(l & (1u<<30)) &&
-            !xbox_FramebufferKeyDown(VK_CONTROL) && !xbox_FramebufferKeyDown(VK_MENU)) {
-            AcquireSRWLockExclusive(&menu_lock);
-            if (menu_listening && menu_write-menu_read<sizeof menu_keys)
-                menu_keys[menu_write++ % sizeof menu_keys]=(unsigned char)w;
-            ReleaseSRWLockExclusive(&menu_lock);
+        if (m==WM_KEYDOWN && w<256 && !(l & (1u<<30)) && !xbox_FramebufferKeyDown(VK_MENU)) {
+            InterlockedExchange(&s_menu_move,0);
+            fb_queue_menu_key((unsigned)w,xbox_FramebufferKeyDown(VK_CONTROL));
         }
         xbox_InputKeySet((int)w, 1);
         /* A Shift, Ctrl or Alt is also its side's key, for bindings to
@@ -775,11 +913,12 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         {
             int down = 0;
             int vk = xbox_InputWin32MouseVk(m, (uint32_t)w, &down);
-            if (m == WM_LBUTTONDOWN) {
+            if (m == WM_LBUTTONDOWN && !s_look_requested && !s_mouse_clipped && !s_movie_visible) {
                 int x = (short)LOWORD(l), y = (short)HIWORD(l);
                 if (x >= 0 && y >= 0)
                     InterlockedExchange(&s_left_click, MAKELONG(x + 1, y + 1));
             }
+            if (down && vk && vk!=VK_LBUTTON) fb_queue_menu_key(vk,1);
             if (vk)
                 xbox_InputKeySet(vk, down);
             if (down)
@@ -792,8 +931,10 @@ static LRESULT CALLBACK fb_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     /* Alt-tabbing away with a key held would leave it held for ever. */
     case WM_KILLFOCUS:
         InterlockedExchange(&s_left_click, 0);
+        InterlockedExchange(&s_menu_move, 0);
         AcquireSRWLockExclusive(&menu_lock);
         menu_read=menu_write=0;
+        if (menu_listening==XBOX_MENU_KEYS_BINDINGS) menu_keys[menu_write++]=VK_CANCEL;
         ReleaseSRWLockExclusive(&menu_lock);
         xbox_InputKeysClear();
         return 0;

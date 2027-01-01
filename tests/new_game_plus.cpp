@@ -6,6 +6,7 @@
 #include "platform/host_time.h"
 #include <windows.h>
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -243,16 +244,28 @@ static void testVessels(const fs::path &root) {
     REQUIRE(fs::create_directory(root));
     const auto story=root/"Story", record=story/"vessels.dat";
     story_init(root.c_str());
-    char chapter[56], total[56];
+    StoryChapterProgress progress{};
     auto check=[&](unsigned index,const char *first,const char *second) {
-        story_chapter_progress(index,chapter,total,sizeof(chapter));
-        REQUIRE(strstr(chapter,first) && strstr(total,second));
+        story_chapter_progress(index,&progress);
+        REQUIRE(strstr(progress.health,first) || strstr(progress.mana,first));
+        REQUIRE(strstr(progress.chapter,second) || strstr(progress.total,second));
+        REQUIRE(!strstr(progress.chapter,"Total") && !strstr(progress.total,"percent"));
+        REQUIRE(progress.healthLocation && progress.manaLocation);
+        REQUIRE(strlen(progress.healthLocation)<36 && strlen(progress.manaLocation)<36);
+    };
+    auto noVessels=[&](unsigned index,const char *total) {
+        story_chapter_progress(index,&progress);
+        REQUIRE(!progress.healthLocation && !progress.manaLocation && !progress.health[0] && !progress.mana[0]);
+        REQUIRE(!progress.chapter[0] && strstr(progress.total,total));
     };
     mem(0x16379ac)=1;
     level(2,1);
     REQUIRE(!mem(0x16379ac));
-    check(0,"No vessels","0 of 8");
+    noVessels(0,"0 of 8");
     check(1,"Missing","0 percent");
+    REQUIRE(strstr(progress.healthLocation,"police") && strstr(progress.manaLocation,"TV station"));
+    story_chapter_progress(2,&progress);
+    REQUIRE(!progress.chapter[0] && !progress.total[0] && !progress.healthLocation && !progress.manaLocation);
     story_vessel_collected(370); // ordinary first aid
     survival=1;
     story_vessel_collected(302);
@@ -274,12 +287,18 @@ static void testVessels(const fs::path &root) {
     level(9,5);
     mem<float>(0x16041c4)=200.f;
     story_vessel_collected(372);
-    check(7,"No vessels","4 of 8");
+    noVessels(7,"4 of 8");
     story_init(root.c_str());
     check(1,"Health vessel   Found","4 of 8");
     check(2,"Mana vessel   Found","50 percent");
+    REQUIRE(!strcmp(progress.chapter,"Chapter   50 percent") && !strcmp(progress.total,"Total   4 of 8"));
+    REQUIRE(strstr(progress.healthLocation,"Ground floor") && strstr(progress.manaLocation,"Upstairs"));
+    noVessels(3,"4 of 8");
     check(4,"Health vessel   Found","50 percent");
+    REQUIRE(strstr(progress.healthLocation,"hill") && strstr(progress.manaLocation,"barn"));
     check(5,"Mana vessel   Found","50 percent");
+    REQUIRE(strstr(progress.healthLocation,"fort") && strstr(progress.manaLocation,"fort"));
+    noVessels(6,"4 of 8");
     REQUIRE(story_request_chapter(1) && story_begin_requested());
     story_level_started();
     story_vessel_collected(372);
@@ -305,7 +324,9 @@ static void testVessels(const fs::path &root) {
     save();
     check(1,"Health vessel   Missing","50 percent");
     check(1,"Mana vessel   Found","1 of 8");
-    check(2,"Unknown","Older save");
+    check(2,"Health vessel","1 of 8");
+    REQUIRE(!strcmp(progress.health,"Health vessel") && !strcmp(progress.mana,"Mana vessel"));
+    REQUIRE(!progress.chapter[0]);
     writeWord(world,0x434,0xffffffff);
     writeWord(world,0x42c,1600);
     checksum(world);
@@ -315,11 +336,81 @@ static void testVessels(const fs::path &root) {
     fs::remove_all(root);
     guest.fill(0);
 }
+static void testLegacyEntries(const fs::path &root) {
+    REQUIRE(fs::create_directory(root));
+    const auto story=root/"Story", record=story/"vessels.dat";
+    story_init(root.c_str());
+    auto entry=[](unsigned sequence,unsigned map,unsigned health,float mana) {
+        level(sequence,map);
+        auto p=packet(sequence,false);
+        writeWord(p,0x42c,health);
+        memcpy(p.data()+0x5b4,&mana,sizeof(mana));
+        checksum(p);
+        REQUIRE(!story_remember_entry(p.data()));
+    };
+    // The older profile reaches the temple before checklist tracking was added.
+    level(4,10);
+    REQUIRE(fs::remove(record));
+    story_init(root.c_str());
+    StoryChapterProgress p{};
+    auto museum=[&] {
+        story_init(root.c_str());
+        story_chapter_progress(2,&p);
+        REQUIRE(p.healthLocation && p.manaLocation);
+    };
+    auto noEvidence=[&] {
+        museum();
+        REQUIRE(!strcmp(p.health,"Health vessel") && !strcmp(p.mana,"Mana vessel"));
+        REQUIRE(!p.chapter[0]);
+    };
+    entry(4,10,1200,140);
+    noEvidence(); // One high starting loadout cannot prove either pickup.
+    entry(3,2,1000,120);
+    fs::last_write_time(story/"chapter-4.entry",fs::last_write_time(story/"chapter-3.entry")-std::chrono::seconds(5));
+    noEvidence(); // A newer run has overwritten the start but not the end.
+    entry(4,10,1400,140);
+    noEvidence(); // Impossible two-vessel jump.
+    entry(4,10,1200,140);
+    std::ofstream(story/"chapter-4.entry",std::ios::binary)<<"truncated";
+    noEvidence();
+    entry(4,10,1200,140);
+    museum();
+    REQUIRE(strstr(p.health,"Found") && strstr(p.mana,"Found") && strstr(p.chapter,"100 percent"));
+    const auto migrated=contents(record);
+    REQUIRE(fs::remove(story/"chapter-4.entry"));
+    museum();
+    REQUIRE(contents(record)==migrated && strstr(p.total,"2 of 8"));
+    // Health changed, mana did not. Current HP and spent spell points are irrelevant.
+    entry(2,1,800,100);
+    entry(3,2,1000,100);
+    // An early token save still has the health vessel on the ground.
+    auto early=packet(2,true);
+    writeWord(early,0x434,1);
+    writeWord(early,0x448,302);
+    writeWord(early,0x42c,800);
+    checksum(early);
+    const auto slot=root/"UDATA"/"5451000b"/"early";
+    REQUIRE(fs::create_directories(slot));
+    std::ofstream(slot/"SAVEDGAME.DAT",std::ios::binary).write(
+        reinterpret_cast<const char *>(early.data()),early.size());
+    REQUIRE(fs::remove(record));
+    story_init(root.c_str());
+    story_chapter_progress(1,&p);
+    REQUIRE(strstr(p.health,"Found") && strstr(p.mana,"Missing") && strstr(p.chapter,"50 percent"));
+    level(2,1);
+    story_vessel_collected(372);
+    story_init(root.c_str());
+    story_chapter_progress(1,&p);
+    REQUIRE(strstr(p.mana,"Found") && strstr(p.chapter,"100 percent"));
+    fs::remove_all(root);
+    guest.fill(0);
+}
 int main() {
     const auto root=fs::temp_directory_path()/("ed-ngplus-"+std::to_string(GetCurrentProcessId()));
     REQUIRE(fs::create_directory(root));
     const auto story=root/"Story";
     testVessels(root/"collection");
+    testLegacyEntries(root/"legacy");
     story_init(root.c_str());
     REQUIRE(!story_plus_available() && !story_request_plus() && !boss_rush_request());
     char name[60]="Dearborn Outskirts";

@@ -23,6 +23,32 @@ The Evil Dead Launcher is also being developed with support for Evil Dead: Regen
 
 Grab the Windows x64 ZIP from [Releases](https://github.com/AceOveKings/Evil-Dead-A-Fistful-of-Boomstick-Groovy-Edition/releases/latest), extract the whole folder and open **Evil Dead Launcher.exe**. The U.S. disc is also listed as **USA, Europe** (TQ01103L). Use **Select ISO** for the full disc image or an XISO. Use **Select Folder** if you've already extracted the game files into a folder containing `Default.xbe`. Once the import finishes, hit **Play Game**.
 
+## Keyboard and mouse
+
+Hover over a main menu option to highlight it, then left-click to select it. In game, move the mouse to look around and hold **right click** to lock onto a Deadite.
+
+Under **Options → Controller → Remap → Button/Key Bindings**, set **Switch Target** to **Mouse flick** (the default) or **Mouse wheel**. Only the selected method switches targets while locked on. When you release the lock, scrolling cycles your left-hand weapons.
+
+Choose **Keyboard and Mouse** on that same page to change your controls. Click a slot, then press a key, click a mouse button or scroll. Each action has a primary input and two optional slots. If a key is already in use, the game swaps the two bindings when both are valid. **Tab** changes groups, **Delete** clears an optional slot and **Esc** cancels a change. Changes save automatically. Press **F2** during play to check your current bindings.
+
+The launcher shares the same settings. Press **F1** to open it, go to **Options → Controls → Keyboard & mouse bindings**, then choose **Done** and **Save changes** when you're finished.
+
+| Action | Default input |
+| --- | --- |
+| Move / walk | WASD / hold Shift |
+| Fire / melee | Left click / F, middle click or Mouse 4 |
+| Block / interact | Space or Mouse 5 / E |
+| Cycle the left-hand weapon | Scroll, then stop to equip |
+| Choose a weapon for either hand | 1 or 2, scroll, then left click or Enter |
+| Open inventory / use item | R / left click or Enter |
+| Open map / spell book | M / Tab |
+| Cast a spell | Hold Q and enter its sequence with Z, X, C and V |
+| Pause or resume | Esc |
+
+In the Museum, press **E** to inspect an exhibit, drag to turn it and scroll to read the description.
+
+Adjust mouse sensitivity and invert Y under **Options → Controls** in the launcher or **Options → Controller → Remap** in the game. These settings are separate from the controller sticks.
+
 ## Updates and bug reports
 
 Starting with RC7, the launcher checks GitHub when it opens. If a newer Windows build is ready, select **Update available** below the play button. Choose **Install & restart** to download it, or **Back** to keep playing. If you installed through RecompLauncher, update from your library.

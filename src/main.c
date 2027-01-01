@@ -632,12 +632,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     if (!getenv("RECOMP_FULLSCREEN"))
         _putenv_s("RECOMP_FULLSCREEN", "1");
     extern int recomp_init_level_renderer(void);
+    extern void recomp_log_renderer(int hardware);
     recomp_debug_init(settings_directory);
     if (default_presenter && !getenv("RECOMP_PRESENT_VSYNC"))
         _putenv_s("RECOMP_PRESENT_VSYNC", "0");
     recomp_debug_set_extra_costumes(ash_extra_costumes());
-    if (!getenv("RECOMP_SOFTWARE_RENDERER"))
-        recomp_init_level_renderer();
+    const int hardware_renderer = !getenv("RECOMP_SOFTWARE_RENDERER") && recomp_init_level_renderer();
     printf("Loading XBE...\n");
 
     /* Install VEH handler (first handler in chain) */
@@ -688,6 +688,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     printf("Initializing Xbox kernel replacement...\n");
     recomp_exit_hook_set_cleanup(shutdown_host_services);
     xbox_kernel_init();
+    recomp_log_renderer(hardware_renderer);
     /* Evil Dead's XDK D3D fence releases write the device's push-buffer GET
      * value at this guest address. The NV2A executor uses it to wake the
      * game's ring-space wait without synthesizing a hardware interrupt. */

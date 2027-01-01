@@ -12,6 +12,7 @@ int recomp_reference_holds_world(void);
 void recomp_debug_open_costumes(void);
 void recomp_debug_open_achievements(void);
 void recomp_debug_open_codes(void);
+void recomp_debug_open_bindings(void);
 void recomp_debug_input(struct XBOX_INPUT_STATE *state);
 void recomp_debug_level_begin(void);
 float recomp_debug_level_step(float step);

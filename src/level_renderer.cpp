@@ -7,6 +7,7 @@
 #include <cstring>
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include <dxgi1_6.h>
 #include <map>
 #include <tuple>
 #include <vector>
@@ -30,6 +31,8 @@ extern "C"
 #include "controller_input.h"
 #include "frontend_settings.h"
 #include "frame_interpolation.h"
+#include "gameplay_timing.h"
+#include "video/gpu_present.h"
 #include "player_controls.h"
 #include "debug_menu.h"
 #include "town_backdrop.h"
@@ -55,6 +58,7 @@ namespace
 {
 ComPtr<ID3D11Device> device;
 ComPtr<ID3D11DeviceContext> ctx;
+ComPtr<IDXGIAdapter> renderAdapter;
 SceneReflections reflections;
 StageShadows stageShadows;
 ComPtr<ID3D11VertexShader> vs, screenVertex;
@@ -125,6 +129,7 @@ struct Image
     unsigned reflective = 0;
     UiSprite sprite = UiSprite::other;
     ComPtr<ID3D11ShaderResourceView> view, remapIcons;
+    unsigned bindingRevision=0;
     std::vector<uint8_t> raw;
     uint64_t staticGeneration{};
     std::array<uint8_t, 1024> palette{};
@@ -343,6 +348,7 @@ ID3D11ShaderResourceView *image(const Nv2aTexture &t, unsigned &extraMip, unsign
         (tiled ? stage_texture_generation(t.offset,std::max<size_t>(baseBytes,im.raw.size())) : 0);
     if (im.view && (!im.switchable || im.enhanced == enhanced) &&
         (!im.controllerArt || im.ps==(recomp_prompt_style()>=PAD_DS4)) &&
+        (!im.remapIcons || im.bindingRevision==recomp_settings_revision()) &&
         ((generation && im.staticGeneration==generation) || !memcmp(raw, im.raw.data(), im.raw.size())) &&
         (!pal || !memcmp(pal, im.palette.data(), 1024)))
     {
@@ -475,6 +481,7 @@ ID3D11ShaderResourceView *image(const Nv2aTexture &t, unsigned &extraMip, unsign
         fprintf(stderr, "[D3D11] Ash %s texture 128x128 -> 256x256\n", ashMaterial);
     } else {
         im.ps=recomp_prompt_style()>=PAD_DS4;
+        im.bindingRevision=recomp_settings_revision();
         extraMip = upscale_game_texture(device.Get(),ctx.Get(),t.width,t.height,t.color,used,raw,baseBytes,pal,enhanced,switchable,sprite,view,im.remapIcons,im.ps,im.controllerArt);
     }
     im.switchable = switchable;
@@ -1450,6 +1457,7 @@ void sync()
     const bool visitor=movingView && museum_world_visible();
     const uint64_t period=1000000000ull/(visitor ? rate : 60u);
     uint64_t ready=xbox_HostNowNs();
+    const uint64_t readback=ready-startRead;
     static const bool timing=[] {
         const char *value=getenv("RECOMP_GPU_TIMING");
         return value && *value && strcmp(value,"0")!=0;
@@ -1464,6 +1472,14 @@ void sync()
     previous=ready;
     // Absorb short overruns while preserving the normal 60 Hz cadence.
     deadline=(deadline && ready-deadline<period/4 ? deadline : ready)+period;
+    static GameplayTiming gameplay;
+    GameplayTiming::Sample sample;
+    const GameplayTiming::Settings settings{t.hostWidth,t.hostHeight,rate,gpu_present_get_vsync(),recomp_enhanced_lighting()};
+    if (gameplay.update(recomp_player_controls_active(),settings,ready,readback,gpu_present_count(),sample)) {
+        xbox_log(XBOX_LOG_INFO,"PERF","PLAY render=%ux%u cap=%u vsync=%d lights=%d game_fps=%u present_fps=%u slow=%u max_ms=%u read_ms=%u",
+                 settings.width,settings.height,rate,settings.vsync,settings.lights,sample.gameFps,
+                 sample.presentFps,sample.slow,sample.longestMs,sample.readbackMs);
+    }
     reflections.capture(ctx.Get(),frameNumber,ready,m,scanW,scanH);
     const bool interpolate=movingView && !visitor;
     frame_interpolation_set_rate((interpolate || rate<=60) ? rate : 0);
@@ -1560,12 +1576,55 @@ extern "C" float recomp_frontend_aspect(void) {
     return highDefinition ? float(size.width)/size.height : 16.f/9.f;
 }
 
+// A monitor can be wired to a low-power GPU even when the PC also has a
+// faster render device. Ask DXGI for its order and try only usable hardware.
+static bool createRenderDevice()
+{
+    auto create=[](IDXGIAdapter *adapter) {
+        const D3D_FEATURE_LEVEL required=D3D_FEATURE_LEVEL_11_0;
+        return SUCCEEDED(D3D11CreateDevice(adapter,
+            adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE,
+            nullptr,0,&required,1,D3D11_SDK_VERSION,&device,nullptr,&ctx));
+    };
+    ComPtr<IDXGIFactory6> factory;
+    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
+        for (UINT index=0; ; ++index) {
+            ComPtr<IDXGIAdapter1> candidate;
+            if (FAILED(factory->EnumAdapterByGpuPreference(index,DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                                                          IID_PPV_ARGS(&candidate)))) break;
+            DXGI_ADAPTER_DESC1 desc{};
+            if (FAILED(candidate->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
+            if (create(candidate.Get())) return true;
+        }
+    }
+    // Older DXGI and drivers that only accept an implicit adapter.
+    return create(nullptr);
+}
+
+extern "C" IDXGIAdapter *recomp_render_adapter(void)
+{
+    return renderAdapter.Get();
+}
+
+// The kernel opens the log after renderer initialization.
+extern "C" void recomp_log_renderer(int hardware)
+{
+    if (!hardware) {
+        xbox_log(XBOX_LOG_WARN,"GPU","Renderer=software");
+        return;
+    }
+    DXGI_ADAPTER_DESC desc{};
+    char name[512]{};
+    if (renderAdapter && SUCCEEDED(renderAdapter->GetDesc(&desc))) {
+        WideCharToMultiByte(CP_UTF8,0,desc.Description,-1,name,sizeof name,nullptr,nullptr);
+        xbox_log(XBOX_LOG_INFO,"GPU","Renderer=D3D11 vendor=%04X device=%04X name=%s",
+                 desc.VendorId,desc.DeviceId,name);
+    } else xbox_log(XBOX_LOG_INFO,"GPU","Renderer=D3D11");
+}
+
 extern "C" int recomp_init_level_renderer(void)
 {
-    D3D_FEATURE_LEVEL level;
-    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION,
-                                   &device, &level, &ctx);
-    if (FAILED(hr) || level < D3D_FEATURE_LEVEL_11_0)
+    if (!createRenderDevice())
         return 0;
     ComPtr<ID3DBlob> v, p;
     if (!compile("vs_main", "vs_5_0", v) || !compile("ps_main", "ps_5_0", p))
@@ -1637,7 +1696,13 @@ extern "C" int recomp_init_level_renderer(void)
     ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     ctx->VSSetShader(vs.Get(), nullptr, 0);
     ctx->PSSetShader(ps.Get(), nullptr, 0);
+    // Compile these with the other shaders before the first street view
+    // and Ash's first footsteps. The draw paths handle options enabled later.
+    if (recomp_show_costumes()) prepare_wardrobe_vortex(device.Get());
+    if (recomp_enhanced_art()) game_particle_filter(device.Get());
     static const Nv2aBackend backend = {clear, drawScene, nullptr};
+    ComPtr<IDXGIDevice> dxgi;
+    if (SUCCEEDED(device.As(&dxgi))) dxgi->GetAdapter(&renderAdapter);
     nv2a_backend_register_with_present_sync(&backend, sync);
     const char *wide = getenv("RECOMP_VIDEO_WIDESCREEN");
     highDefinition = wide && !strcmp(wide, "1");

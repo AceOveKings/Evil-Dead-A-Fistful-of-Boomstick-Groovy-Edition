@@ -1,6 +1,6 @@
 @@ 8 -0 +1 @@
 #include "jason_arcade.h"
-@@ 9 -0 +812 @@
+@@ 9 -0 +862 @@
 #include <stdio.h>
 #include <string.h>
 #include "debug_menu.h"
@@ -21,13 +21,16 @@ RECOMP_TLS int recomp_auditioning_ash_quip;
 static uint32_t selection_echo_row[120];
 enum { pause_options, pause_map, pause_extras, pause_quit, pause_count };
 static unsigned main_quit_row, extras_achievements_row, extras_museum_row;
+static int hover_row = -1;
 enum { title_none, title_manual_slots, title_start_story, title_start_survival };
 static int title_action;
 static int settings_page, settings_parent, pause_child;
 static int page_count(void);
 static int remap_focused, returning_to_presets, remap_icons_drawn, native_footer_state = -1;
 static void set_preset_focus(int on_remap);
+static void move_preset_focus(void);
 static unsigned original_preset;
+static int drawn_preset = -1;
 static char preset_actions[8][24];
 enum { preset_remap_slot = 19, settings_caption_slot = 30, settings_note_slot = 31 };
 
@@ -36,15 +39,18 @@ enum { preset_remap_slot = 19, settings_caption_slot = 30, settings_note_slot = 
 static int frontend_input_ready(uint32_t transition)
 {
     float x, y;
-    int clicked = recomp_frontend_click(&x, &y);
+    const int pointer = recomp_frontend_pointer(&x, &y);
     unsigned screen = MEM32(0x1634B44);
     int custom = settings_page && (int)screen == settings_parent;
-    if ((!custom && screen != 8 && screen != 0xC && screen != 0x1D && screen != 0x20) || (MEM8(0x1634BF8) & 1) ||
+    hover_row = -1;
+    if ((!custom && screen != 8 && screen != 9 && screen != 0xC && screen != 0x1D && screen != 0x20) || (MEM8(0x1634BF8) & 1) ||
         (transition != 0 && transition != 2)) return 0;
-    if (clicked) {
+    const int hoverable = !custom || settings_page == SETTINGS_REMAP ||
+                          settings_page == SETTINGS_INPUT || settings_page == SETTINGS_PAUSE;
+    if (pointer == FRONTEND_CLICK || (pointer == FRONTEND_MOVE && hoverable && !MEM32(0x1604100))) {
         /* Match the title-safe area, baseline and aspect correction of the native text. */
         const float fontAspect = recomp_frontend_widescreen() ? .75f : 1.f;
-        unsigned count = custom ? (unsigned)page_count() : screen == 0xC ? 4 :
+        unsigned count = custom ? (unsigned)page_count() : screen == 9 || screen == 0xC ? 4 :
                          screen == 0x1D ? extras_achievements_row + 2 + (extras_museum_row != 0) :
                          screen == 0x20 ? pause_count : main_quit_row + 1;
         for (unsigned i = 0; i < count; ++i) {
@@ -56,6 +62,13 @@ static int frontend_input_ready(uint32_t transition)
             if (fabsf(y - centerY) > .023f) continue;
             const int binding_pair = settings_page == SETTINGS_BINDINGS && x >= .12f && x <= .87f;
             if (!binding_pair && fabsf(x - MEMF(row)) > halfWidth + .009f) continue;
+            if (pointer == FRONTEND_MOVE) {
+                if (!custom && screen == 0xC) {
+                    /* Hover can focus Remap, but never change a preset. */
+                    if ((i==3) != remap_focused) move_preset_focus();
+                } else if (i != MEM8(0x1634C02)) hover_row = (int)i;
+                break;
+            }
             if (!custom && screen == 0xC) {
                 if (i == 3) {
                     set_preset_focus(1);
@@ -186,6 +199,7 @@ static unsigned settings_total(void)
     case SETTINGS_SURVIVAL_RESULTS: return 3;
     case SETTINGS_DISPLAY: return DISPLAY_ROWS;
     case SETTINGS_REMAP: return REMAP_ROWS;
+    case SETTINGS_INPUT: return INPUT_ROWS;
     case SETTINGS_BINDINGS: case SETTINGS_ASSIGN: return CONTROLLER_BUTTONS;
     default: return 5;
     }
@@ -240,7 +254,8 @@ static void settings_back(void)
     case SETTINGS_RUSH_RESULTS: leave_settings(1); return;
     case SETTINGS_NEW_PLUS: leave_settings(main_plus_row); return;
     case SETTINGS_ASSIGN: settings_open(SETTINGS_BINDINGS,binding_to_edit); return;
-    case SETTINGS_BINDINGS: settings_open(SETTINGS_REMAP,REMAP_BUTTONS); return;
+    case SETTINGS_BINDINGS: settings_open(SETTINGS_INPUT,INPUT_CONTROLLER); return;
+    case SETTINGS_INPUT: settings_open(SETTINGS_REMAP,REMAP_BUTTONS); return;
     case SETTINGS_REMAP:
         returning_to_presets = 1;
         remap_focused = 1;
@@ -297,9 +312,8 @@ static void update_native_footer(unsigned screen)
     const int pause = screen == 0x20 && !settings_page;
     const int extras = screen == 0x1D && !settings_page;
     if (!preset_page && !pause && !extras && settings_page < SETTINGS_REMAP) return;
-    // Cheat Codes overlays Extras. Drain input cues on the guest thread,
-    // even when the footer hasn't changed, using the normal effects mixer.
-    if (extras) {
+    // Both overlays use the frontend sound bank on the guest thread.
+    if (extras || settings_page == SETTINGS_INPUT) {
         switch (recomp_take_code_sound()) {
         case CODE_CURSOR:   play_frontend_sound(0x157F94); break; // FRONT_MOVE_CURSOR
         case CODE_LETTER:   play_frontend_sound(0x157F5C); break; // FRONT_SLIDE
@@ -316,9 +330,9 @@ static void update_native_footer(unsigned screen)
     const uint32_t a = eax, c = ecx, d = edx, flags = g_eflags;
     const char *hint = pad ? "Press [ to select or { to go back" : "\016 Select    \017 Back";
     if (pause || extras) {
-        native_text(3,pad ? "\x17 Choose" : extras ? "" : "\005\006 Choose",.95f,.89f,.0275f,2);
+        native_text(3,pad ? "\x17 Choose" : extras ? "" : "F2 Controls    \005\006 Choose",.95f,.89f,.0275f,2);
         if (extras && !pad) hint="\005\006 Choose    \016 Select    \017 Back";
-        if (pause) hint=pad ? "[ Select    \x15 Resume" : "\001 Select    \016 Resume";
+        if (pause) hint=pad ? "[ Select    \x15 Resume" : "\016 Select    \017 Resume";
     }
     if (preset_page) {
         const char *direction = pad ? (remap_focused ? "Press up to return to presets" : "Left or right changes preset. Down selects Remap.")
@@ -388,7 +402,8 @@ static const char *settings_title(void)
     case SETTINGS_NEW_PLUS: return "New Game+";
     case SETTINGS_DISPLAY: return "Display";
     case SETTINGS_REMAP: return "Remap";
-    case SETTINGS_BINDINGS: return "Button Bindings";
+    case SETTINGS_INPUT: return "Button/Key Bindings";
+    case SETTINGS_BINDINGS: return "Controller Bindings";
     case SETTINGS_ASSIGN: return "Choose a button";
     default: return "Options";
     }
@@ -406,12 +421,35 @@ static void survival_stage_captions(unsigned stage)
     native_caption(27,caption[0] ? caption : " ",.929f,.025f);
 }
 
+static void chapter_caption_left(unsigned slot,const char *text,float left,float y,float scale)
+{
+    /* Native captions are centered. Offset by half the game's measured
+       text width so long hints and short totals share the same edge. */
+    native_text(slot,text,left,y,scale,0);
+    const uint32_t row=0x16337A8 + slot*0x84;
+    MEMF(row)=left + .5f*scale*MEMF(row+0x6C);
+}
+
 static void chapter_captions(unsigned chapter)
 {
-    char local[56], total[56];
-    story_chapter_progress(chapter,local,total,sizeof(local));
-    native_caption(29,local,.838f,.027f);
-    native_caption(settings_note_slot,total,.882f,.0245f);
+    StoryChapterProgress progress;
+    story_chapter_progress(chapter,&progress);
+    if (progress.healthLocation) {
+        /* Keep the last row clear of the 4:3 controller prompt at .93. */
+        const float left=.128f, right=.55f;
+        const float status_y=.828f, hint_y=.861f, total_y=.895f;
+        chapter_caption_left(29,progress.health,left,status_y,.027f);
+        chapter_caption_left(28,progress.mana,right,status_y,.027f);
+        chapter_caption_left(27,progress.healthLocation,left,hint_y,.0245f);
+        chapter_caption_left(26,progress.manaLocation,right,hint_y,.0245f);
+        chapter_caption_left(25,progress.chapter[0] ? progress.chapter : " ",left,total_y,.0245f);
+        chapter_caption_left(settings_note_slot,progress.total,right,total_y,.0245f);
+    } else {
+        /* Chapter changes reuse these slots without rebuilding the menu. */
+        native_caption(29,progress.total[0] ? "No vessels in this chapter" : " ",.838f,.027f);
+        for (unsigned slot=25;slot<29;++slot) native_caption(slot," ",.861f,.0245f);
+        native_caption(settings_note_slot,progress.total,.882f,.0245f);
+    }
 }
 
 static void build_settings_captions(void)
@@ -477,7 +515,9 @@ static void build_settings_page(void)
 {
     char list[512], label[60];
     displayed_settings_revision = recomp_settings_revision();
-    strcpy(list, settings_title());
+    /* A slash separates native list items. Supply the literal slash after
+       the list has been split, in the caption and the measured Remap row. */
+    strcpy(list, settings_page == SETTINGS_INPUT ? "Bindings" : settings_title());
     if (settings_page == SETTINGS_DISPLAY) displayed_window_mode = recomp_window_mode();
     for (int i = 0; i < page_count(); ++i) {
         const unsigned logical = setting_at(settings_page,i);
@@ -493,6 +533,8 @@ static void build_settings_page(void)
         else if (settings_page == SETTINGS_BINDINGS && logical < 8 && preset_actions[logical][0]) {
             snprintf(label,sizeof(label),"%.3s  %.23s",recomp_button_name(logical),preset_actions[logical]);
         } else recomp_settings_label(settings_page, logical, label, sizeof(label));
+        if (settings_page == SETTINGS_REMAP && logical == REMAP_BUTTONS)
+            strcpy(label,"Bindings");
         strcat(list, "/");
         strcat(list, label);
     }
@@ -735,6 +777,13 @@ static void settings_tick(void)
         }
         return;
     }
+    if (settings_page == SETTINGS_INPUT) {
+        if (accepted && selected == INPUT_DESKTOP) recomp_debug_open_bindings();
+        if (accepted && selected == INPUT_CONTROLLER) settings_open(SETTINGS_BINDINGS,0);
+        if (selected == INPUT_TARGET && (accepted || settings_direction()))
+            adjust_settings_row(settings_page,selected,1);
+        return;
+    }
     if (settings_page == SETTINGS_BINDINGS) {
         if (accepted) { binding_to_edit = logical; settings_open(SETTINGS_ASSIGN,recomp_bound_button(logical)); }
         return;
@@ -747,7 +796,8 @@ static void settings_tick(void)
         return;
     }
     if (settings_page == SETTINGS_REMAP && selected >= REMAP_BUTTONS) {
-        if (accepted && selected == REMAP_BUTTONS) settings_open(SETTINGS_BINDINGS,0);
+        if (accepted && selected == REMAP_BUTTONS)
+            settings_open(SETTINGS_INPUT,recomp_controller_prompts() ? INPUT_CONTROLLER : INPUT_DESKTOP);
         if (accepted && selected == REMAP_RESTORE) {
             recomp_settings_adjust(SETTINGS_REMAP,REMAP_RESTORE,1);
             settings_open(SETTINGS_REMAP,REMAP_RESTORE);
@@ -816,12 +866,13 @@ static void build_options_rows(void)
 @@ 785 -1 +2 @@
 /* Shoulder and menu caps occupy the same advance as a native face button. */
 static int remap_cap(unsigned ch)
-@@ 787 -0 +10 @@
+@@ 787 -0 +11 @@
     return keyboard_tile(ch)>=0 || (ch >= 0x11 && ch <= 0x17 && remap_icons_drawn);
 }
 
 static void render_native_font_line(int wide_footer, int right_aligned)
 {
+    float key_overhang = 0.f;
     /* The native sprite pass applies its TV safe-area scale after text layout.
        Convert the extra half-screen width back into those same pen units. */
     const float gutter = right_aligned
@@ -829,7 +880,7 @@ static void render_native_font_line(int wide_footer, int right_aligned)
         : 0.f;
 @@ 873 -1 +1 @@
     SET_LO8(eax, MEM8((remap_cap(eax) ? '[' : eax) + esi + 0x1000));
-@@ 914 -0 +15 @@
+@@ 914 -0 +19 @@
     /* Preserve the face-button baseline. Wide keys use the same number
        of cells for both the sprite and the text advance. */
     if (esi == MEM32(0x162C994)) {
@@ -842,12 +893,21 @@ static void render_native_font_line(int wide_footer, int right_aligned)
             MEM16(esp+0x26) = u; MEM16(esp+0x28) = v;
             const unsigned cells=keyboard_cells(LO8(ecx));
             MEM16(esp+0x2A) = u+cell*cells; MEM16(esp+0x2C) = v+cell;
+            /* The preset diagram's left column has room for one cell. Grow
+               its wide keycaps to the left, away from the action text. */
+            if (drawn_preset >= 0 && (tile==KEY_FIRE_ICON || tile==KEY_SPACE_ICON))
+                key_overhang=MEMF(esp+0x34);
             MEMF(esp+0x34) *= cells;
         }
     }
 @@ 923 -0 +1 @@
     if (remap_icon_tile(LO8(ecx)) >= 0 && (remap_icons_drawn || !recomp_controller_prompts())) goto loc_000468FA;
-@@ 974 -1 +17 @@
+@@ 974 -1 +22 @@
+    if (key_overhang) {
+        MEMF(esp + 4) -= key_overhang;
+        MEMF(esp + 12) -= key_overhang;
+        key_overhang = 0.f;
+    }
     if (wide_footer) {
         /* The retail frontend pulls the right edge toward the middle on
            widescreen TVs. Anchor these two lines at the modern safe edge.
@@ -889,10 +949,14 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     if (wide_footer) draw_line = render_footer_line;
     else if ((MEM16(text_style + 0xC) & 4) && MEMF(esp + 8) >= .90f)
         draw_line = render_right_line;
-@@ 1177 -0 +5 @@
+@@ 1177 -0 +9 @@
     if (!recomp_controller_prompts() && MEM32(MEM32(esp+0x118))==MEM32(0x162C994)) {
         char *line=(char *)XBOX_PTR(esp+0x14);
-        if (!settings_page && MEM32(0x1634B44)==0xC) keyboard_preset(line);
+        if (!settings_page && MEM32(0x1634B44)==8 && !strcmp(line,"Press [ to select an option"))
+            strcpy(line,"Click or press \016 to select");
+        if (!settings_page && MEM32(0x1634B44)==9 && !strcmp(line,"Press [ to select or { to go back"))
+            strcpy(line,"\016 Select    \017 Back");
+        if (drawn_preset >= 0) keyboard_preset(line,(unsigned)drawn_preset);
         keyboard_caption(line,0x100);
     } else pad_caption((char *)XBOX_PTR(esp+0x14),0x100,recomp_prompt_style());
 @@ 1260 -1 +1 @@
@@ -910,7 +974,8 @@ static void render_right_line(void) { render_native_font_line(0,1); }
         if (end) memcpy((void *)XBOX_PTR(edi), label, (size_t)(end - label) + 1);
         else MEM8(edi) = 0;
     }
-@@ 5887 -0 +32 @@
+@@ 5887 -0 +34 @@
+    drawn_preset = -1;
     native_footer_state = -1;
     if (esi == 0x20 && pause_child) {
         settings_page = SETTINGS_PAUSE;
@@ -937,6 +1002,7 @@ static void render_right_line(void) { render_native_font_line(0,1); }
         PUSH32(esp, ebx); PUSH32(esp, ebp);
         g_ebp = g_seh_ebp = ebp;
         build_settings_page();
+        if (settings_page == SETTINGS_REMAP) refresh_settings_row(SETTINGS_REMAP,REMAP_BUTTONS);
         for (unsigned i = 0; i < (unsigned)page_count(); ++i) position_settings_row(i);
         build_settings_captions();
         goto loc_0004AA0E;
@@ -1463,6 +1529,18 @@ static void render_right_line(void) { render_native_font_line(0,1); }
     if (story_can_retry()) { story_prepare_retry(); goto loc_0004E946; }
 @@ 31177 -0 +1 @@
     story_label_slot((char *)XBOX_PTR(MEM32(esp)),(const char *)XBOX_PTR(ebx + 0x1637BDC));
+@@ 32865 -0 +7 @@
+    /* Keep the old index on the stack for the same glow, echo and sound
+       used by the directional buttons. Hover must never set confirm. */
+    if (hover_row >= 0) {
+        MEM8(0x1634C02) = (uint8_t)hover_row;
+        hover_row = -1;
+        goto loc_00050FE5;
+    }
+@@ 34398 -0 +3 @@
+    /* Keep the preset with the drawn rows until the next menu is built.
+       Cancel restores the saved preset before these rows finish fading. */
+    drawn_preset = (int)eax;
 @@ 41758 -0 +3 @@
 extern float recomp_level_step(float retail_field_step);
 extern void recomp_reset_level_clock(void);

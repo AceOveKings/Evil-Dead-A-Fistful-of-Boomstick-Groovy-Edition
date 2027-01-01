@@ -23,7 +23,7 @@ void execute(int action) {
     CodeSound cue=CODE_SILENT;
     switch (action) {
     case choose:cue=m.accept();break;
-    case leave:cue=CODE_BACK;if(!m.back()) {visible=false;xbox_FramebufferMenuKeys(0);}break;
+    case leave:cue=CODE_BACK;if(!m.back()) {visible=false;xbox_FramebufferMenuKeys(XBOX_MENU_KEYS_OFF);}break;
     case read:m.read();break;
     case erase:cue=m.erase();break;
     case submit:cue=m.submit();break;

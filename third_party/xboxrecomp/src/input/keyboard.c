@@ -170,6 +170,12 @@ void xbox_InputKeyboardBindings(InputBindings *b)
     }
 }
 
+static void (*keyboard_filter)(const uint8_t *, XBOX_GAMEPAD *);
+void xbox_InputSetKeyboardFilter(void (*filter)(const uint8_t *, XBOX_GAMEPAD *))
+{
+    keyboard_filter = filter;
+}
+
 void xbox_InputKeyboardState(XBOX_INPUT_STATE *out)
 {
     static DWORD packet;
@@ -190,6 +196,7 @@ void xbox_InputKeyboardState(XBOX_INPUT_STATE *out)
      * these as a pressure never sees a press if they are 1), stick keys
      * are full deflection and opposite keys cancel. */
     xbox_InputMap_KeysResolve(&b, down, &out->Gamepad);
+    if (keyboard_filter) keyboard_filter(down, &out->Gamepad);
 
     if (trace_keys < 0)
         trace_keys = getenv("RECOMP_KEY_TRACE") != NULL;

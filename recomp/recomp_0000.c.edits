@@ -1,4 +1,5 @@
-@@ 8 -0 +9 @@
+@@ 8 -0 +10 @@
+#include "frontend_settings.h"
 #include "achievements.h"
 #include "jason_arcade.h"
 #include "ash_sword.h"
@@ -138,7 +139,7 @@
 @@ 52543 -0 +1 @@
     recomp_reset_camera_tilt(); /* retail recenter / lock-on */
 @@ 52598 -1 +1 @@
-    fp_top() = RECOMP_FP_PC(fp_top() * (manual_camera ? -0.018f : MEMF(0x156E14))); /* gentle strafe follow */
+    fp_top() = RECOMP_FP_PC(fp_top() * (manual_camera ? (recomp_controller_prompts() ? -0.018f : 0.f) : MEMF(0x156E14))); /* stick-only strafe follow */
 @@ 52638 -1 +1 @@
     fp_push(look_x); /* fld float */
 @@ 52640 -1 +1 @@

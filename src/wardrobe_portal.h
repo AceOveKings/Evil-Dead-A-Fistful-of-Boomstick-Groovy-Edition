@@ -25,6 +25,7 @@ extern "C" {
 struct VortexFootprint {
     float u{},v{},inverseWidth{},inverseHeight{},depth{};
 };
+bool prepare_wardrobe_vortex(ID3D11Device *device);
 void draw_wardrobe_vortex(ID3D11Device *device, ID3D11DeviceContext *context, const Nv2aSurface &surface,
                           VortexFootprint &footprint);
 #endif

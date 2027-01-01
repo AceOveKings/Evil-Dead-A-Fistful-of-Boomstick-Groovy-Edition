@@ -176,6 +176,18 @@ struct VortexRenderer {
 
 #include "sword_lightning.inc"
 
+static VortexRenderer portalRenderer;
+bool prepare_wardrobe_vortex(ID3D11Device *device) {
+    static ID3D11Device *owner=nullptr;
+    static bool ready=false;
+    if (owner!=device) {
+        owner=device; portalRenderer=VortexRenderer{};
+        ready=portalRenderer.load(device);
+        if (!ready) std::fprintf(stderr,"[WARDROBE] Could not initialize vortex graphics\n");
+    }
+    return ready;
+}
+
 void draw_wardrobe_vortex(ID3D11Device *device,ID3D11DeviceContext *ctx,const Nv2aSurface &surface,
                           VortexFootprint &footprint) {
     WardrobeVortex portal;
@@ -201,15 +213,8 @@ void draw_wardrobe_vortex(ID3D11Device *device,ID3D11DeviceContext *ctx,const Nv
          sy*height*(6.5f+breath+3.9f*portal.pull+1.45f*portal.burst),portal.pull,portal.burst},
         {portal.time,open,3.5f*(1.f-open),flash}
     };
-    static ID3D11Device *owner=nullptr;
-    static VortexRenderer renderer;
-    static bool ready=false;
-    if (owner!=device) {
-        owner=device; renderer=VortexRenderer{};
-        ready=renderer.load(device);
-        if (!ready) std::fprintf(stderr,"[WARDROBE] Could not initialize vortex graphics\n");
-    }
-    if (!ready) return;
+    if (!prepare_wardrobe_vortex(device)) return;
+    auto &renderer=portalRenderer;
     ctx->UpdateSubresource(renderer.constants.Get(),0,nullptr,&frame,0,0);
     ctx->VSSetConstantBuffers(1,1,renderer.constants.GetAddressOf());
     ctx->PSSetConstantBuffers(1,1,renderer.constants.GetAddressOf());

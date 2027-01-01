@@ -4,6 +4,7 @@
 #include "pad_art.h"
 #include "controller_input.h"
 #include "frontend_settings.h"
+#include "pc_bindings.h"
 #include "debug_menu.h"
 #include "d3d/d3d8_swizzle.h"
 #include <array>
@@ -279,17 +280,20 @@ bool build_remap_icons(uint32_t *pixels,const uint8_t *stick,const uint8_t *pale
             SetDCBrushColor(sheet.dc,RGB(255,255,255)); Polygon(sheet.dc,arrow,int(std::size(arrow)));
         }
     }
-    struct Key { unsigned code; const wchar_t *name; };
+    using B=controls::Bind;
+    struct Key { unsigned code; const wchar_t *name; B action=B::Count; };
     constexpr Key keys[]={{1,L"Z"},{2,L"X"},{3,L"C"},{4,L"V"},
         {5,L"\u2191"},{6,L"\u2193"},{7,L"\u2190"},{8,L"\u2192"},
-        {11,L"Q"},{12,L"E"},{14,L"Enter"},{15,L"Esc"},{16,L"Backspace"},
-        {24,L"1"},{25,L"3"},{26,L"I J K L"}};
+        {9,L"F",B::Melee},{11,L"1",B::LeftHand},{12,L"2",B::RightHand},{13,L"Space",B::Block},
+        {14,L"Enter"},{15,L"Esc"},{16,L"Backspace"},{24,L"RMB",B::Target},{25,L"Q",B::Cast},
+        {26,L"Mouse"},{27,L"LMB",B::Fire},{127,L"E",B::Interact},{128,L"R",B::Inventory}};
     for (const auto &key:keys) {
         const auto code=key.code;
         const int tile=keyboard_tile(code);
         const int x=(tile%REMAP_ICON_COLUMNS)*cell, y=(tile/REMAP_ICON_COLUMNS)*cell;
         const int inset=tile==KEY_ESC_ICON ? 13 : 3;
-        draw_keycap(sheet.dc,key.name,x+inset,y+5,x+keyboard_cells(code)*cell-inset,y+cell-6);
+        const auto name=controls::keyName(recomp_desktop_key(unsigned(key.action)));
+        draw_keycap(sheet.dc,name.empty() ? key.name : name.c_str(),x+inset,y+5,x+keyboard_cells(code)*cell-inset,y+cell-6);
     }
     GdiFlush();
     SelectObject(sheet.dc,oldFont); DeleteObject(font);

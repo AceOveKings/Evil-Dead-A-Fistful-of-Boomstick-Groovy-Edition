@@ -10,6 +10,7 @@
 #include <array>
 #include <atomic>
 #include <bitset>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -18,10 +19,18 @@
 extern "C" ptrdiff_t xbox_GetMemoryOffset(void);
 
 namespace {
-struct Chapter { unsigned sequence, map; const char *name; };
+struct Chapter {
+    unsigned sequence, map;
+    const char *name;
+    const char *healthLocation=nullptr, *manaLocation=nullptr;
+};
 constexpr Chapter chapters[] = {
-    {1,0,"Dearborn Outskirts"}, {2,1,"Downtown Dearborn"}, {3,2,"Nathaniel Payne Museum"},
-    {4,10,"Payne's Temple"}, {6,3,"Colonial Dearborn"}, {7,4,"Civil War Dearborn"},
+    {1,0,"Dearborn Outskirts"},
+    {2,1,"Downtown Dearborn","Alcove near the police station","TV station lot, behind the Jeep"},
+    {3,2,"Nathaniel Payne Museum","Ground floor, locker room","Upstairs, end of the west wing"},
+    {4,10,"Payne's Temple"},
+    {6,3,"Colonial Dearborn","Between houses up the hill","Behind the fence by the barn"},
+    {7,4,"Civil War Dearborn","Right of the fort, by the cannon","Right of the fort, near the sword"},
     {8,11,"Civil War Showdown"}, {9,5,"Evil Dearborn"}, {10,12,"Queen's Lair"}
 };
 constexpr unsigned chapterCount = sizeof(chapters)/sizeof(chapters[0]);
@@ -221,8 +230,9 @@ void store() {
 struct History {
     unsigned collected=0, present=0;
     void inspect(const Bytes &packet);
+    void compareEntries(unsigned gaps);
 };
-void load(const History &history) {
+void load(History history) {
     found=unknown=0;
     Bytes data;
     bool valid=false;
@@ -236,6 +246,8 @@ void load(const History &history) {
         }
     }
     if (!valid) for (unsigned i=0;i<reached;++i) unknown|=mask(i);
+    // An early token save may still show an item collected later in the chapter.
+    history.compareEntries(unknown & ~history.collected);
     if (!valid || (history.collected&~found) || (unknown&history.present)) {
         found|=history.collected;
         unknown&=~(history.present|found);
@@ -243,8 +255,7 @@ void load(const History &history) {
     }
 }
 // Pre-checklist world saves contain the remaining pickups (0x78760).
-// Entry loadouts have no collection history. Never infer a find from a
-// later map's equipment, an empty table or an incomplete save.
+// An empty table or an incomplete save is not proof of a pickup.
 void History::inspect(const Bytes &packet) {
     if (packet.empty()) return;
     const auto *p=packet.data();
@@ -435,6 +446,44 @@ void apply(const Kit &kit) {
     ram<unsigned>(0x16388ac)=1;
 }
 } // namespace plus
+
+// A campaign entry records the meters before playing the map. Compare it
+// only with the very next entry. A single later loadout (especially Evil
+// Dearborn's full meters) cannot say where a vessel was picked up.
+void vessels::History::compareEntries(unsigned gaps) {
+    struct Meters { unsigned health; float mana; FILETIME time; };
+    auto read=[](unsigned index,Meters &out) {
+        Bytes packet;
+        const auto name=entryName(index);
+        WIN32_FILE_ATTRIBUTE_DATA attrs{};
+        if (!readRecord(name,packet,false) || word(packet.data(),8)!=chapters[index].sequence ||
+            plus::tagged(packet) || !GetFileAttributesExW((folder+name).c_str(),GetFileExInfoStandard,&attrs))
+            return false;
+        const size_t spells=spellOffset(packet.data(),unsigned(packet.size()));
+        if (!spells) return false;
+        out.health=word(packet.data(),0x42c)&0xffff;
+        memcpy(&out.mana,packet.data()+spells+4,sizeof(out.mana));
+        out.time=attrs.ftLastWriteTime;
+        return true;
+    };
+    for (unsigned i=0;i+1<reached && gaps;++i) {
+        const unsigned missing=gaps&mask(i);
+        if (!missing) continue;
+        Meters before{},after{};
+        if (!read(i,before) || !read(i+1,after) || CompareFileTime(&before.time,&after.time)>0) continue;
+        // At most one vessel of each type per map. Reject unrelated or
+        // out-of-order snapshots instead of turning a reset into a miss.
+        const unsigned prior=chapters[i].map-1;
+        if (before.health<800 || before.health>800+prior*200 || before.health%200 ||
+            !(before.mana>=100 && before.mana<=100+prior*20) || std::fmod(before.mana,20.f)!=0 ||
+            (after.health!=before.health && after.health!=before.health+200) ||
+            (after.mana!=before.mana && after.mana!=before.mana+20)) continue;
+        if (after.health>before.health) collected|=flag(health,missing);
+        if (after.mana>before.mana) collected|=flag(mana,missing);
+        present|=missing&~collected;
+        gaps&=~missing;
+    }
+}
 
 // Boss Rush uses the story loader for its actors and mission scripts. Keep
 // the run separate from replay, New Game+ and the game's six arcade tables.
@@ -859,26 +908,29 @@ extern "C" void story_vessel_collected(unsigned item) {
     vessels::unknown&=~bit;
     vessels::store();
 }
-extern "C" void story_chapter_progress(unsigned index,char *chapter,char *total,size_t length) {
+extern "C" void story_chapter_progress(unsigned index,StoryChapterProgress *progress) {
     using namespace vessels;
-    if (!length) return;
-    chapter[0]=total[0]=0;
+    *progress={};
     if (index>=reached) return;
     const unsigned pair=mask(index);
     const unsigned count=unsigned(std::bitset<8>(found).count());
+    if (!pair || (unknown&pair)) {
+        snprintf(progress->total,sizeof(progress->total),"Vessels recorded   %u of 8",count);
+    } else {
+        snprintf(progress->chapter,sizeof(progress->chapter),"Chapter   %u percent",
+                 unsigned(std::bitset<8>(found&pair).count())*50);
+        snprintf(progress->total,sizeof(progress->total),"Total   %u of 8",count);
+    }
+    if (!pair) return;
+    // Without a record, show where to look without claiming a miss.
     auto status=[&](unsigned item) {
         const unsigned bit=flag(item,pair);
-        return found&bit ? "Found" : unknown&bit ? "Unknown" : "Missing";
+        return found&bit ? "   Found" : unknown&bit ? "" : "   Missing";
     };
-    if (pair)
-        snprintf(chapter,length,"Health vessel   %s      Mana vessel   %s",status(health),status(mana));
-    else snprintf(chapter,length,"No vessels in this chapter");
-    if (unknown&pair)
-        snprintf(total,length,"Older save     Vessels recorded   %u of 8",count);
-    else if (pair)
-        snprintf(total,length,"Chapter   %u percent     Total   %u of 8",
-                 unsigned(std::bitset<8>(found&pair).count())*50,count);
-    else snprintf(total,length,"Vessels recorded   %u of 8",count);
+    snprintf(progress->health,sizeof(progress->health),"Health vessel%s",status(health));
+    snprintf(progress->mana,sizeof(progress->mana),"Mana vessel%s",status(mana));
+    progress->healthLocation=chapters[index].healthLocation;
+    progress->manaLocation=chapters[index].manaLocation;
 }
 extern "C" unsigned story_chapter_count() { return reached; }
 extern "C" const char *story_chapter_name(unsigned index) { return index<reached ? chapters[index].name : ""; }

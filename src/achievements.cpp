@@ -201,7 +201,7 @@ extern "C" void achievements_init(const wchar_t *directory) {
     const char *session=std::getenv("RL_SESSION"), *test=std::getenv("RL_ACH_TEST");
     tracker.reporting=(session && *session) || (test && *test);
     if (tracker.reporting) {
-        rl_ach_set_info("evil-dead-a-fistful-of-boomstick-groovy-edition","1.0.0-rc11");
+        rl_ach_set_info("evil-dead-a-fistful-of-boomstick-groovy-edition","1.0.0-rc13");
         // Code events only. Never give the launcher a memory reader.
         rl_ach_init("",nullptr,nullptr);
     }

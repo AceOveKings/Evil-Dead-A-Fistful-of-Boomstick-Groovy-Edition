@@ -8,6 +8,11 @@ target_compile_features(campaign_audio PRIVATE cxx_std_17)
 target_include_directories(campaign_audio PRIVATE ../src)
 add_test(NAME campaign_audio COMMAND campaign_audio)
 
+add_executable(gameplay_timing gameplay_timing.cpp)
+target_compile_features(gameplay_timing PRIVATE cxx_std_17)
+target_include_directories(gameplay_timing PRIVATE ../src)
+add_test(NAME gameplay_timing COMMAND gameplay_timing)
+
 add_executable(cheat_codes cheat_codes.cpp)
 target_compile_features(cheat_codes PRIVATE cxx_std_17)
 target_include_directories(cheat_codes PRIVATE ../src)
@@ -39,6 +44,13 @@ target_include_directories(museum_visitor PRIVATE ../src)
 add_test(NAME museum_visitor COMMAND museum_visitor)
 
 if(WIN32)
+    add_executable(pc_controls pc_controls.cpp
+        "${XBOXRECOMP_DIR}/src/input/keyboard.c" "${XBOXRECOMP_DIR}/src/input/input_map.c")
+    target_compile_features(pc_controls PRIVATE cxx_std_17)
+    target_compile_definitions(pc_controls PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_include_directories(pc_controls PRIVATE ../src "${XBOXRECOMP_DIR}/src")
+    add_test(NAME pc_controls COMMAND pc_controls)
+
     add_executable(controller_prompts controller_prompts.cpp)
     target_compile_features(controller_prompts PRIVATE cxx_std_17)
     target_compile_definitions(controller_prompts PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)

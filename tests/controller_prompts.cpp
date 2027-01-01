@@ -23,16 +23,22 @@ int main() {
     keyboard_caption(keys,sizeof keys);
     check(!strcmp(keys,"Press \013 or \014 to change weapons"));
     strcpy(keys,"White button");
-    keyboard_preset(keys);
-    check(!strcmp(keys,"\013") && keyboard_tile(keys[0])==KEY_Q_ICON);
+    keyboard_preset(keys,0);
+    check(!strcmp(keys,"\013") && keyboard_tile(keys[0])==KEY_WEAPON_1_ICON);
     strcpy(keys,"}");
-    keyboard_preset(keys);
-    check(!strcmp(keys,"\003") && keyboard_tile(keys[0])==KEY_C_ICON);
+    keyboard_preset(keys,0);
+    check(!strcmp(keys,"\033") && keyboard_tile(keys[0])==KEY_FIRE_ICON);
+    strcpy(keys,"Press [ to fire the shotgun");
+    keyboard_caption(keys,sizeof keys);
+    check(!strcmp(keys,"Press \033 to fire the shotgun"));
+    strcpy(keys,"Press the Select button when the Blue icon appears to Use an Inventory Item");
+    keyboard_caption(keys,sizeof keys);
+    check(keyboard_tile((unsigned char)keys[6])==KEY_INVENTORY_ICON);
     strcpy(keys,"Assign [ to");
     keyboard_caption(keys,sizeof keys);
     check(!strcmp(keys,"Assign [ to"));
     bool occupied[REMAP_ICON_COLUMNS*REMAP_ICON_COLUMNS]{};
-    for (unsigned ch=0; ch<32; ++ch) {
+    for (unsigned ch=0; ch<256; ++ch) {
         const int tile=keyboard_tile(ch);
         if (tile<0) continue;
         const int n=keyboard_cells(ch);

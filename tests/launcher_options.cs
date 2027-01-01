@@ -62,8 +62,28 @@ internal sealed partial class Launcher {
                     throw new Exception("game window ownership");
                 ActivateHit(Hit.Options);
                 if(options==null)throw new Exception("options during play");
+                for(int i=0;i<Settings.Controls;i++)options.Key(Keys.Tab);
+                for(int i=0;i<9;i++)options.Key(Keys.Down);
+                options.Key(Keys.Enter);
+                options.Key(Keys.Enter);
+                var msg=new Message();
+                var music=settings.Music.Value;
+                if(!ProcessCmdKey(ref msg,Keys.M) || settings.Desktop[0]!='M' || settings.Music.Value!=music)
+                    throw new Exception("bind M without muting music");
+                options.Key(Keys.Enter);
+                OnMouseDown(new MouseEventArgs(MouseButtons.XButton2,1,0,0,0));
+                if(settings.Desktop[0]!=6 || options.Listening)throw new Exception("thumb button capture");
+                options.Key(Keys.Tab);
+                options.Key(Keys.Enter);
+                OnMouseWheel(new MouseEventArgs(MouseButtons.None,0,0,0,-120));
+                if(settings.Desktop[39]!=251 || options.Listening)throw new Exception("scroll capture");
+                options.Key(Keys.Enter);
+                OnDeactivate(EventArgs.Empty);
+                if(options.Listening)throw new Exception("cancel capture on focus loss");
+                options.Key(Keys.Escape);
                 options.Key(Keys.Escape);
                 if(options!=null)throw new Exception("return from options");
+                if(!new Settings(true).Desktop.Original)throw new Exception("cancel PC changes");
                 prev=-1;
                 PadInput(0xc0); // Both clicks still held as focus arrives.
                 if(help || options!=null)throw new Exception("held launcher shortcut");
@@ -96,6 +116,50 @@ class LauncherTests {
     }
     static void Click(Options view,int x,int y){
         var p=new Point(x,y);view.Down(p);view.Up(p);
+    }
+    static void DesktopControls(){
+        var cfg=new Settings(true);
+        var view=new Options(cfg,delegate{},delegate(bool ok){});
+        var bindings=cfg.Desktop;
+        var original=bindings.Encode();
+        var pad=cfg.Map;
+        Check(bindings.Original && cfg.Pages[Settings.Controls][7].Text=="Mouse flick","PC defaults");
+        Check(cfg.Pages[Settings.Controls][7].Choices[0]=="Mouse wheel","wheel instead of flick");
+        for(int i=0;i<Settings.Controls;i++)view.Key(Keys.Tab);
+        Click(view,700,520);
+        Click(view,700,224+5*26);
+        Check(view.Listening,"arm fire");
+        view.CaptureKey((int)Keys.F1);
+        Check(view.Listening && bindings.Original,"launcher key reserved");
+        view.CaptureKey(2);
+        Check(!view.Listening && bindings[15]==2 && bindings[18]==1,"swap fire and aim");
+        Click(view,700,224);
+        view.CaptureKey(DesktopBindings.WheelUp);
+        Check(view.Listening && bindings[0]=='W',"no wheel for held movement");
+        view.CaptureKey((int)Keys.Escape);
+        Check(!view.Listening,"cancel capture");
+        Click(view,845,224+6*26);
+        view.CaptureKey(5);
+        Check(bindings[19]==5 && bindings[23]==0,"move spare mouse button");
+        view.Key(Keys.Delete);
+        Check(bindings[19]==0,"clear alternate");
+        view.Key(Keys.Tab);
+        view.Key(Keys.Enter);
+        view.CaptureKey('G');
+        Check(bindings[39]=='G',"weapons tab keyboard navigation");
+        Click(view,700,224+4*26);
+        view.CaptureKey(DesktopBindings.WheelDown);
+        Check(bindings[51]==251 && bindings[54]==250,"swap scroll directions");
+        var custom=bindings.Encode();
+        var invalid=new DesktopBindings();
+        invalid.Load(custom.Substring(0,9)+custom.Substring(3,2)+custom.Substring(11));
+        Check(invalid.Original && original.Length==159,"reject duplicate controls");
+        Click(view,905,640);
+        Check(cfg.Changed && cfg.Commit(),"commit PC bindings");
+        Check(new Settings(true).Desktop.Encode()==custom && new Settings(true).Map==pad,"reload PC bindings only");
+        Click(view,700,520);
+        Click(view,165,640);
+        Check(bindings.Original && cfg.Map==pad && cfg.Commit(),"reset desktop only");
     }
     static void ControllerGlyphs(string dir){
         // All 16 binding rows must remain usable before the disc import.
@@ -241,6 +305,10 @@ class LauncherTests {
         string log=Path.Combine(home,"xbox_kernel.log");
         File.WriteAllText(log,"WARN [PATH] private=Z:\\Profiles\\Test Owner\\UDATA\n"+
             "ERROR [FILE] asset unavailable\nAccount=user@example.org\nBearer token 123456\n"+
+            "[12:00:00.000] INFO  [GPU   ] Renderer=D3D11 vendor=8086 device=1234 name=Intel(R) Example GPU\r\n"+
+            "[PERF  ] PLAY render=3840x2160 cap=60 vsync=1 lights=1 game_fps=31 present_fps=31 slow=15 max_ms=79 read_ms=52\n"+
+            "[PERF  ] PLAY render=1280x720 cap=60 vsync=0 lights=0 game_fps=60 present_fps=60 slow=0 max_ms=17 read_ms=2\r\n"+
+            "[GPU   ] Renderer=D3D11 vendor=9999 device=1234 name=Fake private=foo\n"+
             "[PERF] SURV map=4 wave=10 sec=192 fps=59 slow=4 audio_ms=61 underruns=0\n"+
             "[AUDIO] F1 audio_ms=30 underruns=0\n[AUDIO] F1 audio_ms=46 underruns=2 private log text\n");
         File.WriteAllText(Path.Combine(dir,"Setup.log"),"Setup finished\nSource=\\\\server\\my folder\\disc.iso\n");
@@ -256,6 +324,12 @@ class LauncherTests {
         using(var f=File.OpenRead(zip))
         using(var z=new ZipArchive(f,ZipArchiveMode.Read)){
             Check(z.Entries.Count==3 && z.GetEntry("Report.txt")!=null,"only expected logs");
+            using(var r=new StreamReader(z.GetEntry("Report.txt").Open())){
+                string s=r.ReadToEnd();
+                Check(s.Contains("name=Intel(R) Example GPU") && s.Contains("PLAY render=1280x720") &&
+                      s.Contains("present_fps=60") && !s.Contains("3840x2160") && !s.Contains("private=") &&
+                      !body.Contains("Example GPU") && !body.Contains("PLAY render="),"local graphics diagnostics");
+            }
             foreach(string name in new[]{"xbox_kernel.log","Setup.log"}){
                 using(var r=new StreamReader(z.GetEntry(name).Open())){
                     string s=r.ReadToEnd();
@@ -295,6 +369,7 @@ class LauncherTests {
             Check(cfg.Track.Choices.Length==1 && cfg.Map==Settings.DefaultMap && cfg.Pages[0][2].Value==1080,"defaults");
             Check(cfg.Commit() && !File.Exists(path),"no save on open");
             Check(cfg.Pages[Settings.Controls][4].Text=="On","fresh vibration");
+            Check(cfg.Pages[Settings.Controls][5].Text=="100%" && cfg.Pages[Settings.Controls][6].Text=="Off","mouse defaults");
             string legacyFolder=Path.Combine(dir,"UDATA","5451000b","1A3F1B2E4ADD");
             Directory.CreateDirectory(legacyFolder);
             string legacy=Path.Combine(legacyFolder,"OPTIONS.DAT");
@@ -337,7 +412,7 @@ class LauncherTests {
                 Check(new Settings(true).Pages[0][2].Value==1440,"cancel via B");
                 Tap(app,Start,Down,Down,Left,Down,Right,Down,Right,Down,Right,
                     RB,Right,RB,Down,Right,Down,Right,Down,Left,Down,Right,Down,Right,
-                    RB,Right,Down,Right,Down,Right,Down,Right,Right,Down,Left,Down,A,Right,RB,Right,B,
+                    RB,Right,Down,Right,Down,Right,Down,Right,Right,Down,Left,Down,Right,Down,Right,Down,Down,A,Right,RB,Right,B,
                     RB,Right,Down,Right,Start);
                 cfg=new Settings(true);
                 Check(cfg.Pages[0][2].Value==1080 && cfg.Pages[0][3].Value==120 && cfg.Pages[0][4].Value==1 &&
@@ -345,9 +420,11 @@ class LauncherTests {
                 Check(cfg.Track.Value==1 && cfg.Volume.Value==46 && cfg.Pages[2][3].Value==194 &&
                       cfg.Pages[2][4].Value==1 && cfg.Pages[2][5].Value==0,"pad audio");
                 Check(cfg.Pages[Settings.Controls][4].Text=="Off","vibration disabled");
+                Check(cfg.Pages[Settings.Controls][5].Text=="105%" && cfg.Pages[Settings.Controls][6].Text=="On","mouse preferences saved");
                 Check(cfg.Prompts.Value==2 && cfg.Prompts.Text=="PlayStation","controller prompt preference");
                 Check(cfg.Map=="1023456798ABCDEF" && cfg.Pages[3][0].Value==1 && cfg.Pages[3][1].Value==0 && cfg.Pages[3][2].Value==0,"pad remap");
                 Check(cfg.Pages[4][0].Value==125 && cfg.Pages[4][1].Value==1,"pad interface");
+                DesktopControls();
                 string text=File.ReadAllText(path);
                 Check(text.Contains("MasterVolume=76") && text.Contains("OutputDevice=old-endpoint") &&
                     text.Contains("Unrelated=Keep") && text.Contains("Check=1"),"preserve other keys");
@@ -358,6 +435,7 @@ class LauncherTests {
                 Check(cfg.Pages[0][3].Value==60 && cfg.Map=="1023456798ABCDEF" && cfg.Track.Value==1,"per-section reset");
                 cfg.Defaults(Settings.Controls);Check(cfg.Commit() && new Settings(true).Map==Settings.DefaultMap,"restore buttons");
                 Check(new Settings(true).Pages[Settings.Controls][4].Text=="On","restore vibration");
+                Check(new Settings(true).Pages[Settings.Controls][5].Text=="100%" && new Settings(true).Pages[Settings.Controls][6].Text=="Off","restore mouse");
                 Tap(app,Start,RB,RB,Up,Up,Up,Up,Left,Start);
                 Check(new Settings(true).Pages[Settings.Audio][7].Text=="Ash","voice selector saved");
                 Tap(app,Start,RB,RB,Up,Up,Up,Up,Right,B);

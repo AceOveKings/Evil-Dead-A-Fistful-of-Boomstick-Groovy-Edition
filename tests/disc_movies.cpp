@@ -5,6 +5,16 @@
 #define CHECK(condition) do { if (!(condition)) { std::fprintf(stderr, "Movie route failed at line %d\n", __LINE__); return 1; } } while (0)
 
 int main() {
+    // Holding Enter to skip must not also open Continue when the menu
+    // remaps that key to A. A new press after release is immediately usable.
+    unsigned held=movieStart;
+    for (unsigned down : {movieStart,movieStart,movieAccept,movieAccept})
+        CHECK((held=movie_skip_held(held,down))==down);
+    held=movie_skip_held(held,0);
+    CHECK(!movie_skip_held(held,movieAccept));
+    CHECK(movie_skip_held(movieBack,movieBack|movieAccept)==movieBack);
+    CHECK(movie_skip_held(movieAccept,movieBack)==0);
+
     // A 640x480 anamorphic movie uses the entire widescreen output. Only
     // genuine 4:3 material needs side bars or a centered vertical crop.
     for (RecompDisplaySize screen : {RecompDisplaySize{1920,1080}, RecompDisplaySize{2560,1440}}) {

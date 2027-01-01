@@ -53,6 +53,20 @@ internal static class Support {
         int warnings=Regex.Matches(text,@"(?im)^.*\bWARN(?:ING)?\b").Count;
         return name+"   "+errors+(errors==1?" error, ":" errors, ")+warnings+(warnings==1?" warning":" warnings");
     }
+    // Some support forms take just Report.txt. Keep the renderer and latest
+    // gameplay sample there, without putting hardware names in the issue URL.
+    static string GraphicsSummary(string game){
+        if(game==null)return "";
+        string result="";
+        foreach(string pattern in new[]{
+            @"(?m)\[GPU *\] (Renderer=(?:software|D3D11(?: vendor=[0-9A-F]{4,8} device=[0-9A-F]{4,8} name=[\w .()+\-®™]{1,128})?))\r?$",
+            @"(?m)\[PERF *\] (PLAY render=\d+x\d+ cap=\d+ vsync=-?\d+ lights=\d+ game_fps=\d+ present_fps=\d+ slow=\d+ max_ms=\d+ read_ms=\d+)\r?$"
+        }){
+            var matches=Regex.Matches(game,pattern);
+            if(matches.Count!=0)result+="\n"+matches[matches.Count-1].Groups[1].Value;
+        }
+        return result;
+    }
     internal static string CreateReport(string home,string data,string folder,bool managed,out string url){
         string game=ReadLog(Path.Combine(home,"xbox_kernel.log"));
         string setup=ReadLog(Path.Combine(data,"Setup.log"));
@@ -76,7 +90,7 @@ internal static class Support {
         string path=Path.Combine(folder,name);
         using(var file=File.Open(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
         using(var archive=new ZipArchive(file,ZipArchiveMode.Create)){
-            Include(archive,"Report.txt",info+"\nLog excerpts include up to the last 256 KiB per file.\n");
+            Include(archive,"Report.txt",info+GraphicsSummary(game)+"\nLog excerpts include up to the last 256 KiB per file.\n");
             if(game!=null)Include(archive,"xbox_kernel.log",game);
             if(setup!=null)Include(archive,"Setup.log",setup);
         }

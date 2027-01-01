@@ -37,6 +37,8 @@
 #include "input/keyboard.h"
 #include "kernel/kernel.h"
 #include "menu_input.h"
+#include "pc_controls.h"
+#include "pc_editor.h"
 #include "platform/host_time.h"
 #include "video/gpu_present.h"
 
@@ -47,8 +49,12 @@ extern "C" void xbox_FramebufferSetOverlay(void (*paint)(uint32_t *, unsigned, u
 extern "C" unsigned xbox_FramebufferDesktopActivity(void);
 extern "C" unsigned xbox_FramebufferDesktopButtonPresses(void);
 extern "C" void xbox_FramebufferControllerCursor(int controller);
+extern "C" void xbox_FramebufferMouseLook(int enabled);
+extern "C" void xbox_FramebufferTakeMotion(int *dx,int *dy);
+extern "C" int xbox_FramebufferTakeWheel(void);
 extern "C" unsigned xbox_FramebufferClientExtent(void);
 extern "C" unsigned xbox_FramebufferTakeLeftClick(void);
+extern "C" unsigned xbox_FramebufferTakeMenuMove(void);
 extern "C" unsigned xbox_FramebufferNextMenuKey(void);
 extern "C" void xbox_FramebufferMenuKeys(int);
 extern "C" int xbox_FramebufferTakeOptionsChange(void);
@@ -66,7 +72,7 @@ unsigned nearestRateIndex(int fps) {
     });
     return unsigned(closest - std::begin(rates));
 }
-enum class Page { costumes, map, achievements, spells, codes };
+enum class Page { costumes, map, achievements, spells, codes, pcGuide, pcBindings };
 namespace magazine { extern XBOX_GAMEPAD physical; }
 constexpr const wchar_t *outfits[] = {L"Original Ash", L"Medieval Ash", L"Deadite Ash", L"Ashley K. Williams", L"Crystal Lake Ash", L"Elm Street Ash", L"S-Mart Ash",
                                      L"The King", L"Presidential Ash", L"Latverian Ash", L"Hail to the King Ash"};
@@ -126,7 +132,21 @@ bool swapSticks = false;
 int museumExhibit;
 constexpr bool originalInvertX = true, originalInvertY = true;
 std::atomic<bool> invertCameraX{originalInvertX}, invertCameraY{originalInvertY};
-unsigned settingsRevision=0;
+std::atomic<int> mouseSensitivity{100};
+std::atomic<bool> mouseInvertY{false};
+controls::Desktop desktop;
+controls::KeyEditor editor;
+// The texture thread builds the prompt atlas independently of input polling.
+std::atomic<unsigned> primaryKeys[controls::Bindings::count]{};
+std::wstring desktopKey(controls::Bind action) {
+    return controls::keyName(desktop.bindings[action][0]);
+}
+controls::MouseMotion takeMouseMotion() {
+    int dx,dy;
+    xbox_FramebufferTakeMotion(&dx,&dy);
+    return controls::motion(dx,dy,mouseSensitivity.load(),mouseInvertY.load());
+}
+std::atomic<unsigned> settingsRevision{0};
 // A reference page opened during play uses the stationary world branch.
 // A map selected from Pause still belongs to the native menu.
 std::atomic<bool> quickReference{false};
@@ -227,6 +247,11 @@ uint32_t playerActor() {
 bool nativeNotebookOpen() {
     // The notebook runs its own input loop with Ash and his camera still attached.
     return *guest<uint32_t>(0x163d388) != 0; // retail getter 0x3B9F0
+}
+unsigned nativePicker() {
+    // The two weapon lists run without setting the usual pause flag.
+    // The same retail dispatch slot also selects the item inventory.
+    return *guest<unsigned>(0x16388b0);
 }
 bool playerHasControl(uint32_t actor) {
     return actor && !*guest<uint32_t>(0x163d21c) && !*guest<uint32_t>(0x165a040) &&
@@ -398,9 +423,15 @@ void filterGameplayPad(XBOX_GAMEPAD *pad) {
         else if (pressure>30) pad->wButtons |= static_cast<WORD>(1u << (i-8));
     }
 }
-void saveSetting(const wchar_t *key, const std::wstring &value) {
-    if (!settingsPath.empty())
-        WritePrivateProfileStringW(L"Groovy", key, value.c_str(), settingsPath.c_str());
+bool saveSetting(const wchar_t *key, const std::wstring &value) {
+    return !settingsPath.empty() &&
+           WritePrivateProfileStringW(L"Groovy", key, value.c_str(), settingsPath.c_str());
+}
+
+void configureDesktop(const controls::Bindings &map,bool flick) {
+    desktop.configure(map,flick);
+    for (unsigned i=0;i<controls::Bindings::count;++i)
+        primaryKeys[i]=map.keys[i][0];
 }
 
 void setSwitch(std::atomic<bool> &setting, const wchar_t *key, bool value) {
@@ -557,6 +588,11 @@ void readOptions(bool live) {
     swapSticks = integer(L"SwapSticks",0,0,1) != 0;
     invertCameraX = integer(L"InvertCameraX",originalInvertX,0,1) != 0;
     invertCameraY = integer(L"InvertCameraY",originalInvertY,0,1) != 0;
+    mouseSensitivity=integer(L"MouseSensitivity",100,10,250);
+    mouseInvertY=integer(L"MouseInvertY",0,0,1)!=0;
+    wchar_t pcMap[256]{};
+    GetPrivateProfileStringW(L"Groovy",L"KeyboardMouseMap",L"",pcMap,256,settingsPath.c_str());
+    configureDesktop(controls::Bindings::decode(pcMap),integer(L"MouseTargetFlick",1,0,1)!=0);
     wchar_t mapping[32]{};
     GetPrivateProfileStringW(L"Groovy",L"ButtonMap",defaultMap,mapping,32,settingsPath.c_str());
     std::wstring sorted(mapping);
@@ -1285,8 +1321,101 @@ struct Panel {
         ink(name,95,43,414,78,normal,RGB(28,25,19));
         GdiFlush(); current=true;
     }
+    void desktopGuide() {
+        constexpr COLORREF cream=RGB(242,235,207), gold=RGB(255,204,109), rule=RGB(129,112,67);
+        rect(0,0,432,389,RGB(21,21,14)); rect(2,2,430,387,rule);
+        rect(3,3,429,386,RGB(5,19,9)); drawFog(1.1);
+        art(DebugArt::logo,170,7,92,46);
+        label(L"Keyboard and Mouse",14,48,418,33,title,cream,DT_CENTER);
+        rect(23,84,409,85,rule);
+        label(L"Movement and combat",22,90,211,21,journalBody,gold,DT_CENTER);
+        label(L"Weapons and magic",221,90,410,21,journalBody,gold,DT_CENTER);
+        using B=controls::Bind;
+        auto sequence=[](B a,B b,B c,B d) {
+            return desktopKey(a)+L" "+desktopKey(b)+L" "+desktopKey(c)+L" "+desktopKey(d);
+        };
+        const auto cycle=desktop.bindings[B::Previous][0]>=controls::wheelUp &&
+                         desktop.bindings[B::Next][0]>=controls::wheelUp ?
+                         L"Wheel" : desktopKey(B::Previous)+L" / "+desktopKey(B::Next);
+        struct Entry { std::wstring key; const wchar_t *name; };
+        const Entry entries[]={
+            {sequence(B::Forward,B::Left,B::Backward,B::Right),L"Move"}, {desktopKey(B::Walk),L"Walk"},
+            {L"Mouse",L"Look around"}, {desktopKey(B::Fire),L"Fire"},
+            {desktopKey(B::Target),L"Hold to lock on"}, {desktopKey(B::Melee),L"Melee attack"},
+            {desktopKey(B::Block),L"Block"}, {desktopKey(B::Interact),L"Talk or inspect"},
+            {desktopKey(B::LeftHand)+L" / "+desktopKey(B::RightHand),L"Pick left / right"},
+            {cycle,L"Cycle left hand"},
+            {desktop.flickEnabled ? L"Flick" : cycle,L"Switch target"},
+            {desktopKey(B::Inventory),L"Inventory"}, {desktopKey(B::Cast),L"Hold to cast"},
+            {sequence(B::SpellA,B::SpellB,B::SpellX,B::SpellY),L"Spell sequence"},
+            {desktopKey(B::Spells),L"Spell book"}, {desktopKey(B::Map),L"Map"}
+        };
+        for (int i=0;i<16;++i) {
+            const Entry &e=entries[i];
+            const int x=i<8 ? 22 : 222, y=126+(i%8)*25;
+            const int width=std::min(i==0 ? 130 : 85,13+7*int(e.key.size()));
+            keycap(e.key.c_str(),x,y,width);
+            label(e.name,x+width+6,y-11,x+190,22,small,cream);
+        }
+        rect(23,319,409,320,rule);
+        label(L"Museum    Drag to rotate an exhibit. Scroll to read.",12,325,420,21,small,cream,DT_CENTER);
+        keycap(L"F1",46,363,24); label(L"Launcher",75,352,145,22,small,cream);
+        keycap(L"Esc",170,363,31); label(L"Pause",206,352,264,22,small,cream);
+        keycap(L"F2",293,363,24); label(L"Close",322,352,394,22,small,cream);
+    }
+    void desktopEditor() {
+        using E=controls::KeyEditor;
+        constexpr COLORREF cream=RGB(242,235,207), gold=RGB(255,204,109), rule=RGB(129,112,67);
+        rect(0,0,432,389,RGB(21,21,14)); rect(2,2,430,387,rule);
+        rect(3,3,429,386,RGB(5,19,9)); drawFog(1.1);
+        art(DebugArt::logo,184,4,64,31);
+        label(L"Keyboard and Mouse",12,35,420,24,normal,cream,DT_CENTER);
+        constexpr const wchar_t *tabs[]={L"Movement",L"Combat",L"Items and spells"};
+        constexpr const wchar_t *slots[]={L"Primary",L"Alt 1",L"Alt 2"};
+        rect(18,83,414,84,rule);
+        for (int i=0;i<3;++i) {
+            const int tab=E::tabsLeft+i*E::tabWidth, x=E::keysLeft+i*E::cell;
+            if (i==editor.tab) rect(tab+5,82,tab+E::tabWidth-5,85,gold);
+            label(tabs[i],tab,59,tab+E::tabWidth,23,journalBody,i==editor.tab ? gold : cream,DT_CENTER);
+            label(slots[i],x,87,x+E::cell,22,small,i==editor.slot ? gold : cream,DT_CENTER);
+        }
+        label(L"Action",25,87,190,22,small,cream);
+        for (int i=0;i<editor.rows();++i) {
+            const auto &action=editor.action(i);
+            const int y=E::top+i*E::line;
+            const bool active=i==editor.row;
+            if (active) rect(18,y,414,y+E::line,RGB(65,54,11));
+            const wchar_t *name=action.name;
+            if (!desktop.flickEnabled && action.id==controls::Bind::Previous) name=L"Prev. weapon / target";
+            if (!desktop.flickEnabled && action.id==controls::Bind::Next) name=L"Next weapon / target";
+            label(name,25,y,190,E::line,small,active ? gold : cream);
+            for (int j=0;j<3;++j) {
+                const int x=E::keysLeft+j*E::cell;
+                const bool focus=active && editor.slot==j;
+                const unsigned vk=desktop.bindings[action.id][j];
+                if (focus && editor.listening) label(L"...",x,y-3,x+E::cell,E::line,normal,gold,DT_CENTER);
+                else if (vk) {
+                    const auto key=controls::keyName(vk);
+                    const int width=std::max(22,12+int(key.size())*8);
+                    keycap(key.c_str(),x+(E::cell-width)/2,y+11,width);
+                } else label(L"\u2014",x,y,x+E::cell,E::line,small,focus ? gold : RGB(186,170,129),DT_CENTER);
+            }
+        }
+        rect(18,321,414,322,rule);
+        const wchar_t *tip=editor.note ? editor.note : editor.listening ?
+            L"Press a key, click a mouse button or scroll." : L"Select a slot to change it. Changes save automatically.";
+        label(tip,9,324,423,24,small,editor.listening || editor.note ? gold : cream,DT_CENTER);
+        if (!editor.listening) {
+            keycap(L"Tab",22,365,29); label(L"Group",55,353,110,24,small,cream);
+            keycap(L"Enter",114,365,41); label(L"Change",160,353,220,24,small,cream);
+        }
+        keycap(L"Del",225,365,28); label(L"Clear",257,353,304,24,small,cream);
+        keycap(L"Esc",319,365,30); label(editor.listening ? L"Cancel" : L"Back",354,353,420,24,small,cream);
+    }
     void drawNotebook() {
-        if (page==Page::achievements) achievementsPage();
+        if (page==Page::pcBindings) desktopEditor();
+        else if (page==Page::pcGuide) desktopGuide();
+        else if (page==Page::achievements) achievementsPage();
         else paperMap();
         GdiFlush(); version=revision; current=true;
     }
@@ -1376,6 +1505,93 @@ struct Panel {
 };
 #include "necronomicon.inc"
 #include "cheat_menu.inc"
+
+// The same client-to-picture transform applies to the native title and the
+// binding panel. Center each in its own design space after letterboxing.
+static bool pointerOffset(unsigned point,RecompDisplaySize render,float &x,float &y) {
+    const unsigned client=xbox_FramebufferClientExtent();
+    const float width=LOWORD(client),height=HIWORD(client);
+    const float scale=std::min(width/render.width,height/render.height);
+    if (!point || scale<=0) return false;
+    x=(LOWORD(point)-.5f-width*.5f)/scale;
+    y=(HIWORD(point)-.5f-height*.5f)/scale;
+    return true;
+}
+
+static void editorKey(unsigned key) {
+    if (!key || (key==VK_CANCEL && !editor.listening)) return;
+    auto sound=CODE_CURSOR;
+    if (key==VK_ESCAPE || key==VK_CANCEL || (key==VK_RBUTTON && !editor.listening)) {
+        if (editor.listening) {
+            editor.listening=false;
+            editor.note=nullptr;
+        } else {
+            xbox_FramebufferMenuKeys(XBOX_MENU_KEYS_OFF);
+            visible=false;
+        }
+        sound=CODE_BACK;
+    } else if (editor.listening || key==VK_DELETE) {
+        auto next=desktop.bindings;
+        if (editor.bind(next,key==VK_DELETE ? 0 : key)) {
+            if (saveSetting(L"KeyboardMouseMap",next.encode())) {
+                configureDesktop(next,desktop.flickEnabled);
+                ++settingsRevision; // Refresh the native keycap atlas too.
+                sound=CODE_ACCEPT;
+            } else {
+                editor.note=L"Could not save bindings. Check the settings file.";
+                sound=CODE_BACK;
+            }
+        } else sound=CODE_BACK;
+    } else switch (key) {
+        case VK_UP: case controls::wheelUp: editor.move(0,-1); break;
+        case VK_DOWN: case controls::wheelDown: editor.move(0,1); break;
+        case VK_LEFT: editor.move(-1,0); break;
+        case VK_RIGHT: editor.move(1,0); break;
+        case VK_PRIOR: editor.group(editor.tab-1); break;
+        case VK_TAB: case VK_NEXT: editor.group(editor.tab+1); break;
+        case VK_RETURN: editor.listening=true; editor.note=nullptr; sound=CODE_ACCEPT; break;
+        default: return;
+    }
+    magazine::sound=sound;
+    ++revision;
+}
+
+static void editorInput(unsigned padEdges) {
+    const unsigned click=xbox_FramebufferTakeLeftClick(), moved=xbox_FramebufferTakeMenuMove();
+    const int wheel=xbox_FramebufferTakeWheel();
+    if (click || (moved && !editor.listening)) {
+        const auto size=recomp_display_size();
+        const int width=std::min<int>(int(size.width)-12,MulDiv(750,size.height,720));
+        float x,y;
+        if (width>0 && pointerOffset(click ? click : moved,size,x,y)) {
+            const int u=int(216+x*432/width), v=int(194.5f+y*432/width);
+            if (click && v>=350 && v<383 && u>=(editor.listening ? 220 : 18) && u<414)
+                editorKey(u<110 ? VK_TAB : u<220 ? VK_RETURN : u<312 ? VK_DELETE : VK_ESCAPE);
+            else if (editor.listening) editorKey(VK_LBUTTON);
+            else if (editor.point(u,v,click!=0)) {
+                magazine::sound=click ? CODE_ACCEPT : CODE_CURSOR;
+                ++revision;
+            }
+        }
+    }
+    if (visible && wheel) editorKey(wheel>0 ? controls::wheelUp : controls::wheelDown);
+    while (visible) {
+        const unsigned vk=xbox_FramebufferNextMenuKey();
+        if (!vk) break;
+        editorKey(vk);
+    }
+    if (!visible) return;
+    if (padEdges & (1u<<(16+XBOX_BUTTON_B))) editorKey(VK_ESCAPE);
+    else if (!editor.listening) {
+        if (padEdges & (1u<<(16+XBOX_BUTTON_A))) editorKey(VK_RETURN);
+        else if (padEdges & XBOX_GAMEPAD_DPAD_UP) editorKey(VK_UP);
+        else if (padEdges & XBOX_GAMEPAD_DPAD_DOWN) editorKey(VK_DOWN);
+        else if (padEdges & XBOX_GAMEPAD_DPAD_LEFT) editorKey(VK_LEFT);
+        else if (padEdges & XBOX_GAMEPAD_DPAD_RIGHT) editorKey(VK_RIGHT);
+        else if (padEdges & (1u<<(16+XBOX_BUTTON_BLACK))) editorKey(VK_PRIOR);
+        else if (padEdges & (1u<<(16+XBOX_BUTTON_WHITE))) editorKey(VK_NEXT);
+    }
+}
 survival::PageInput pageInput;
 survival::Counters survivalStatus;
 bool arcadeClock=false;
@@ -1572,17 +1788,20 @@ void paintWardrobePrompt(uint32_t *pixels, unsigned width, unsigned height) {
     static bool lastEnhanced=false;
     static std::vector<uint32_t> caption;
     constexpr const wchar_t *keys[]={L"A",L"B",L"X",L"Y",L"LB",L"RB",L"LT",L"RT",
-        L"\u2191",L"\u2193",L"\u2190",L"\u2192",L"Start",L"Back",L"LS",L"RS",L"V"};
+        L"\u2191",L"\u2193",L"\u2190",L"\u2192",L"Start",L"Back",L"LS",L"RS"};
     constexpr DebugArt faces[]={DebugArt::accept,DebugArt::cancel,DebugArt::faceX,DebugArt::faceY};
     const int binding=controllerHints ? int(sourceButton(XBOX_BUTTON_Y)) : CONTROLLER_BUTTONS;
+    const std::wstring interact=desktopKey(controls::Bind::Interact);
+    static std::wstring lastInteract;
     const int ref=MulDiv(432,height,720);
     const bool enhanced=enhancedArt.load();
-    if (lastBinding!=binding || lastStyle!=promptStyle.load() || prompt.scaleWidth!=ref || lastEnhanced!=enhanced || caption.empty()) {
+    if (lastBinding!=binding || lastInteract!=interact || lastStyle!=promptStyle.load() || prompt.scaleWidth!=ref || lastEnhanced!=enhanced || caption.empty()) {
         const uint8_t *font=guest<uint8_t>(0x162952c);
         const float scale=.94f*ref/432.f;
         const int lead=draw_frontend_caption(nullptr,font,"Press",0,0,scale);
         const int tail=draw_frontend_caption(nullptr,font,"to open wardrobe",0,0,scale);
-        const int cap=binding<4 ? 22 : binding<8 ? 29 : binding==12 || binding==13 ? (playStation()?48:31) : 20;
+        const int cap=binding==CONTROLLER_BUTTONS ? 13+7*int(interact.size()) :
+                      binding<4 ? 22 : binding<8 ? 29 : binding==12 || binding==13 ? (playStation()?48:31) : 20;
         const int gap=MulDiv(5,ref,432), margin=MulDiv(4,ref,432);
         const int iconX=margin+lead+gap, tailX=iconX+MulDiv(cap,ref,432)+gap;
         const int w=tailX+tail+margin;
@@ -1592,10 +1811,11 @@ void paintWardrobePrompt(uint32_t *pixels, unsigned width, unsigned height) {
             const int u=MulDiv(iconX,432,ref);
             if (binding<4) prompt.art(faces[binding],u,6,cap,cap);
             else if (binding<8) prompt.shoulder(binding,u,17);
+            else if (binding==CONTROLLER_BUTTONS) prompt.keycap(interact.c_str(),u,17,cap);
             else prompt.keycap(binding>=12 && binding<16 ? auxButton(binding) : keys[binding],u,17,cap);
             draw_frontend_caption(prompt.dc,font,"to open wardrobe",tailX,prompt.px(26),scale);
         });
-        lastBinding=binding; lastEnhanced=enhanced; lastStyle=promptStyle.load();
+        lastBinding=binding; lastInteract=interact; lastEnhanced=enhanced; lastStyle=promptStyle.load();
     }
     const int left=(int(width)-prompt.w)/2, top=int(height)*86/100-prompt.h/2;
     prompt.composite(pixels,width,height,left,top,caption,256);
@@ -1854,10 +2074,12 @@ struct MuseumMotion {
         // A released look stick leaves the player's aim exactly where it was.
         if (!yawTarget) yawRate=0;
         if (!pitchTarget) pitchRate=0;
-        const float turn=advance(yawRate,yawTarget,dt,.065f);
+        // Increasing museumYaw turns toward the negative strafe axis.
+        const auto mouse=takeMouseMotion();
+        const float turn=advance(yawRate,yawTarget,dt,.065f)-mouse.yaw;
         const float heading=museumYaw+.5f*turn;
         museumYaw=std::remainder(museumYaw+turn,6.2831853f);
-        const float tilt=advance(pitchRate,pitchTarget,dt,.065f);
+        const float tilt=advance(pitchRate,pitchTarget,dt,.065f)-mouse.down;
         // Stop just short of vertical so the look and up vectors stay independent.
         constexpr float down=-1.55f, up=1.22f;
         museumPitch=std::max(down,std::min(up,museumPitch+tilt));
@@ -1934,6 +2156,70 @@ bool step(Point &p,float x,float z) {
 bool museumReady() {
     return story_museum_active() && *guest<unsigned>(0x160f64)==3 &&
            playerHasControl(playerActor()) && !cinematicCameraActive();
+}
+controls::Screen desktopScreen() {
+    using controls::Screen;
+    if (game_focus_paused()) return Screen::movie;
+    if (visible.load()) return page==Page::codes ? Screen::codes : Screen::overlay;
+    if (survival_reading()) return Screen::book;
+    if (nativeNotebookOpen()) return Screen::notebook;
+    const unsigned picker=nativePicker();
+    if (picker==1 || picker==2) return Screen::weapons;
+    if (picker==3) return Screen::inventory;
+    if (*guest<unsigned>(0x163d21c))
+        return nativeMenuInput.load()==3 ? Screen::pause : Screen::menu;
+    if (cinematicCameraActive()) return Screen::movie;
+    if (museumReady()) {
+        if (museumOpening.active() || crownReveal.active() || crownReveal.armed) return Screen::movie;
+        return museumExhibit ? Screen::exhibit : Screen::museum;
+    }
+    if (!story_museum_active() && !wardrobeHoldsWorld.load() && recomp_player_view_visible())
+        return Screen::play;
+    return Screen::menu;
+}
+bool hasActorTarget() {
+    // The guest clears its button mask before each pad poll. The current
+    // target survives that reset until the lock is actually released.
+    const unsigned state=*guest<unsigned>(0x1619bd8);
+    if (!state || *guest<unsigned>(0x16041d8)) return false;
+    const unsigned kind=*guest<unsigned>(state+0x44);
+    return (kind==1 || kind==2) && *guest<unsigned>(state+0x48);
+}
+void filterDesktop(const uint8_t *keys,XBOX_GAMEPAD *pad) {
+    std::lock_guard<std::mutex> lock(guard);
+    using controls::Screen;
+    const auto screen=desktopScreen();
+    xbox_FramebufferMouseLook(screen==Screen::play || screen==Screen::museum);
+    if (visible.load() && page==Page::pcBindings) {
+        // The editor owns raw key and mouse edges, including arrows and Esc.
+        *pad={};
+        return;
+    }
+    const bool quick=screen==Screen::overlay && quickReference.load();
+    // State 1 accepts selection changes. Opening/closing frames drop input.
+    const bool pickerReady=screen!=Screen::weapons || *guest<unsigned>(0x1638894)==1;
+    // Let the orbit solver own motion up to the lock. From then on only
+    // the targeting path consumes it, including when flicks are disabled.
+    const bool locked=screen==Screen::play && playable() && hasActorTarget();
+    const auto swipe=locked ? takeMouseMotion() : controls::MouseMotion{};
+    desktop.translate(keys,*pad,screen,*guest<uint8_t>(0x1604125),xbox_FramebufferTakeWheel(),
+                      xbox_HostNowNs()/1000000,quick && page==Page::map,quick && page==Page::spells,
+                      pickerReady,swipe,locked);
+    const unsigned frontend=*guest<unsigned>(0x1634b44);
+    if (screen==Screen::menu && (*guest<unsigned>(0x163d21c) || frontend==8 || frontend==9 ||
+        nativeMenuInput.load()) && (pad->wButtons&XBOX_GAMEPAD_START)) {
+        pad->wButtons&=~XBOX_GAMEPAD_START;
+        pad->bAnalogButtons[XBOX_BUTTON_A]=255;
+    }
+    // These panels handle click edges themselves. A click must never be
+    // replayed by the retail frontend after its original panel has closed.
+    if (screen==Screen::exhibit || screen==Screen::overlay || screen==Screen::notebook ||
+        screen==Screen::book || screen==Screen::movie || screen==Screen::weapons ||
+        screen==Screen::inventory) xbox_FramebufferTakeLeftClick();
+    // Fixed cameras and dialogues can continue polling for buttons while
+    // the orbit solver is suspended. Never replay those deltas on return.
+    if (screen==Screen::play && (!playable() || *guest<unsigned>(0x163d210) ||
+        *guest<unsigned>(0x16d3ec) || *guest<unsigned>(0x1650a80))) takeMouseMotion();
 }
 void paintMuseum(uint32_t *pixels,unsigned width,unsigned height) {
     if (crownReveal.active()) {
@@ -2268,12 +2554,23 @@ extern "C" void recomp_settings_label(int section, int index, char *out, size_t 
         case DISPLAY_MOVIES: name = "Movie Framing"; value = fillMovies.load() ? "Fill" : "Fit"; break;
         }
     } else if (section == SETTINGS_REMAP) {
-        constexpr const char *names[] = {"Invert Camera X", "Invert Camera Y", "Movement Stick", "Button Prompts", "Button Bindings", "Restore Original Controls"};
+        constexpr const char *names[] = {"Invert Stick X", "Invert Stick Y", "Movement Stick", "Button Prompts",
+            "Mouse Sensitivity", "Invert Mouse Y", "Button/Key Bindings", "Restore Original Controls"};
         name = index == REMAP_STICK ? "@ Movement Stick" : names[index];
         if (index == REMAP_INVERT_X) value = invertCameraX.load() ? on : off;
         if (index == REMAP_INVERT_Y) value = invertCameraY.load() ? on : off;
         if (index == REMAP_STICK) value = swapSticks ? "Right" : "Left";
         if (index == REMAP_PROMPTS) value = promptMode==PROMPT_PS ? "PlayStation" : promptMode==PROMPT_XBOX ? "Xbox" : "Auto";
+        if (index == REMAP_MOUSE_SPEED) {
+            char factor[16];
+            std::snprintf(factor,sizeof factor,"%.2fx",mouseSensitivity.load()*.01);
+            value=factor;
+        }
+        if (index == REMAP_MOUSE_Y) value=mouseInvertY.load() ? on : off;
+    } else if (section == SETTINGS_INPUT) {
+        constexpr const char *names[]={"Keyboard and Mouse","Controller","Switch Target"};
+        name=names[index];
+        if (index==INPUT_TARGET) value=desktop.flickEnabled ? "Mouse flick" : "Mouse wheel";
     } else if (section == SETTINGS_BINDINGS || section == SETTINGS_ASSIGN) {
         name = recomp_button_name(index);
     } else {
@@ -2430,7 +2727,19 @@ extern "C" void recomp_settings_adjust(int section, int index, int direction) {
             saveSetting(L"ButtonPrompts",std::to_wstring(promptMode));
             updatePromptStyle();
             break;
+        case REMAP_MOUSE_SPEED:
+            mouseSensitivity=std::min(250,std::max(10,mouseSensitivity.load()+5*direction));
+            saveSetting(L"MouseSensitivity",std::to_wstring(mouseSensitivity.load()));
+            break;
+        case REMAP_MOUSE_Y: setSwitch(mouseInvertY,L"MouseInvertY",!mouseInvertY.load()); break;
         case REMAP_RESTORE:
+            configureDesktop({},true);
+            saveSetting(L"KeyboardMouseMap",desktop.bindings.encode());
+            saveSetting(L"MouseTargetFlick",L"1");
+            ++settingsRevision;
+            mouseSensitivity=100;
+            saveSetting(L"MouseSensitivity",L"100");
+            setSwitch(mouseInvertY,L"MouseInvertY",false);
             promptMode=PROMPT_AUTO;
             saveSetting(L"ButtonPrompts",L"0");
             updatePromptStyle();
@@ -2440,6 +2749,10 @@ extern "C" void recomp_settings_adjust(int section, int index, int direction) {
             setSwitch(invertCameraY,L"InvertCameraY",originalInvertY);
             break;
         }
+    } else if (section == SETTINGS_INPUT && index == INPUT_TARGET) {
+        desktop.configure(desktop.bindings,!desktop.flickEnabled);
+        saveSetting(L"MouseTargetFlick",desktop.flickEnabled ? L"1" : L"0");
+        ++revision;
     } else if (section == SETTINGS_PAUSE && index == 0) {
         miniMap = !miniMap;
         saveSetting(L"MiniMap",miniMap ? L"1" : L"0");
@@ -2650,6 +2963,16 @@ extern "C" void recomp_camera_look(float *x, float *y) {
     if (cinematicCameraActive()) return;
     if (invertCameraX.load() != originalInvertX) *x = -*x;
     if (invertCameraY.load() != originalInvertY) *y = -*y;
+    // Museum consumes counts in its first-person tick. The retail orbit takes
+    // stick rates, so cancel its time and rate factors for mouse displacement.
+    if (story_museum_active() || hasActorTarget()) return;
+    const auto mouse=takeMouseMotion();
+    const float step=*guest<float>(0x1628150);
+    if (step<=0.f) return;
+    if (!controllerHints.load()) *guest<float>(0x1651e84)=0.f;
+    *x-=mouse.yaw/(.09f*step);
+    // The vertical range is a much shorter arc than the horizontal orbit.
+    *y+=mouse.down*2.f/(.08f*step);
 }
 
 extern "C" int recomp_test_ash_quip_pressed() {
@@ -2672,6 +2995,7 @@ extern "C" void recomp_debug_init(const wchar_t *settingsDirectory) {
     game_audio_init_wardrobe();
     xbox_InputSetPlayerOneReader(ed_poll_pad);
     xbox_InputSetPadFilter(filterGameplayPad);
+    xbox_InputSetKeyboardFilter(filterDesktop);
     xbox_FramebufferSetOverlay(paint);
 }
 extern "C" int recomp_debug_antialias() { return antialias.load(); }
@@ -2688,6 +3012,17 @@ extern "C" void recomp_debug_open_map_page(void) {
 extern "C" CodeSound recomp_take_code_sound() {
     return magazine::sound.exchange(CODE_SILENT);
 }
+extern "C" void recomp_debug_open_bindings() {
+    std::lock_guard<std::mutex> lock(guard);
+    editor={};
+    xbox_FramebufferTakeMenuMove();
+    xbox_FramebufferTakeLeftClick();
+    xbox_FramebufferTakeWheel();
+    xbox_FramebufferMenuKeys(XBOX_MENU_KEYS_BINDINGS);
+    changePage(Page::pcBindings,0);
+    visible=true;
+    ++revision;
+}
 extern "C" void recomp_debug_open_codes() {
     std::lock_guard<std::mutex> lock(guard);
     magazine::sound=CODE_SILENT;
@@ -2697,7 +3032,7 @@ extern "C" void recomp_debug_open_codes() {
     magazine::held=0;magazine::release=true;
     magazine::physical={};magazine::hits.clear();
     xbox_FramebufferTakeLeftClick();
-    xbox_FramebufferMenuKeys(1);
+    xbox_FramebufferMenuKeys(XBOX_MENU_KEYS_TEXT);
     changePage(Page::codes,0);
     visible=true;
     ++revision;
@@ -2767,20 +3102,18 @@ extern "C" RecompDisplaySize recomp_display_size() {
     return {std::max(minWidth,std::min(width,maxWidth)),height};
 }
 extern "C" int recomp_movie_fill() { return fillMovies.load(); }
-extern "C" int recomp_frontend_click(float *x, float *y) {
-    if (visible.load() && page==Page::codes) return 0;
+extern "C" int recomp_frontend_pointer(float *x, float *y) {
+    if (visible.load() && page==Page::pcBindings) return FRONTEND_NONE;
+    const unsigned moved=xbox_FramebufferTakeMenuMove();
+    if (visible.load() && page==Page::codes) return FRONTEND_NONE;
     const unsigned click = xbox_FramebufferTakeLeftClick();
-    if (!click || visible.load()) return 0;
-    const unsigned client = xbox_FramebufferClientExtent();
-    const float width = LOWORD(client), height = HIWORD(client);
+    const unsigned point=click ? click : moved;
+    if (!point || visible.load()) return FRONTEND_NONE;
     const auto render = recomp_display_size();
-    const float scale = std::min(width / render.width, height / render.height);
-    if (scale <= 0) return 0;
-    const float pictureHeight = render.height * scale;
-    const float menuWidth = std::min(render.width * scale, pictureHeight * (16.f / 9.f));
-    *x = .5f + (LOWORD(click) - .5f - width * .5f) / menuWidth;
-    *y = .5f + (HIWORD(click) - .5f - height * .5f) / pictureHeight;
-    return 1;
+    if (!pointerOffset(point,render,*x,*y)) return FRONTEND_NONE;
+    *x=.5f+*x/std::min(float(render.width),render.height*(16.f/9.f));
+    *y=.5f+*y/render.height;
+    return click ? FRONTEND_CLICK : FRONTEND_MOVE;
 }
 extern "C" unsigned recomp_debug_frame_rate() { return rates[frameRate.load()]; }
 extern "C" void recomp_debug_enable_video(int widescreen) {
@@ -2799,6 +3132,9 @@ extern "C" int recomp_controller_prompts() {
     return controllerHints.load();
 }
 extern "C" unsigned recomp_settings_revision() { return settingsRevision; }
+extern "C" unsigned recomp_desktop_key(unsigned action) {
+    return action<controls::Bindings::count ? primaryKeys[action].load() : 0;
+}
 extern "C" void recomp_native_menu_input(int mode) { nativeMenuInput = mode; }
 extern "C" int recomp_prompt_style() { return promptStyle.load(); }
 extern "C" int recomp_remap_icons_active() { return nativeMenuInput.load() >= 2 || !controllerHints.load(); }
@@ -2823,7 +3159,7 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
     const bool paused=*guest<unsigned>(0x163d21c)!=0;
     const bool resumed=wasPaused && !paused;
     wasPaused=paused;
-    const bool inControl=!paused && recomp_player_view_visible() &&
+    const bool inControl=!paused && !nativePicker() && recomp_player_view_visible() &&
                          !wardrobeHoldsWorld.load() && !survival_reading();
     const int requested=nativeMenuInput.load();
     const int menuMode=menuStick.route(requested,resumed,visible.load(),inControl);
@@ -2851,6 +3187,37 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
     const bool spellsPress=(newButtons & XBOX_GAMEPAD_DPAD_DOWN)!=0;
     previousDesktopButtons=desktopButtons;
     previousPadButtons=padButtons;
+    if (visible.load() && page==Page::pcBindings) {
+        editorInput(newButtons);
+        draining=true;
+        menuStick.waitForCenter=true;
+        previous=0;
+        pad={};
+        return;
+    }
+    static bool guideHeld=false;
+    const bool guideKey=xbox_FramebufferKeyDown(VK_F2)!=0;
+    const bool showGuide=guideKey && !guideHeld;
+    guideHeld=guideKey;
+    if (showGuide && !visible.load() && !draining &&
+        (menuMode==3 || (inControl && !museumExhibit && !crownReveal.active() &&
+                         !crownReveal.armed && (!story_museum_active() || !museumOpening.active())))) {
+        changePage(Page::pcGuide,0);
+        quickReference=true;
+        visible=true;
+        ++revision;
+        pad={};
+        return;
+    }
+    if (visible.load() && page==Page::pcGuide) {
+        if (showGuide || (newButtons & ((1u<<(16+XBOX_BUTTON_B)) | XBOX_GAMEPAD_START))) {
+            visible=false;
+            quickReference=false;
+            ++revision;
+        }
+        pad={};
+        return;
+    }
     if (visible.load() && page==Page::codes) {
         magazine::input();
         draining=true;
@@ -2924,7 +3291,7 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
     }
     if (cinematicInput & STORY_INPUT_CONSUME_ACCEPT) pad.bAnalogButtons[XBOX_BUTTON_A]=0;
     static bool heldUse=false;
-    const bool use=pad.bAnalogButtons[XBOX_BUTTON_Y]>30 || xbox_FramebufferKeyDown('V');
+    const bool use=pad.bAnalogButtons[XBOX_BUTTON_Y]>30 || (inControl && desktop.usingAction);
     const bool usePressed=use && !heldUse;
     heldUse=use;
     if (portal.phase!=PortalPhase::idle && nativeNotebookOpen()) {
@@ -2959,7 +3326,7 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
                 if (museumOpening.elapsed>=museum_entry::latch) game_audio_museum_door(0.f);
                 museumOpening.elapsed=museum_entry::duration;
             }
-            previousInspect=pad.bAnalogButtons[XBOX_BUTTON_A]>30 || xbox_FramebufferKeyDown(VK_F6);
+            previousInspect=pad.bAnalogButtons[XBOX_BUTTON_A]>30;
             previousClose=pad.bAnalogButtons[XBOX_BUTTON_B]>30 || xbox_FramebufferKeyDown(VK_ESCAPE);
             museumMotion={};
             memset(&pad,0,sizeof pad);
@@ -2972,7 +3339,7 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
             enter=false;
         }
         if (museumSkipHeld & STORY_INPUT_CONSUME_ACCEPT) pad.bAnalogButtons[XBOX_BUTTON_A]=0;
-        const bool inspect=xbox_FramebufferKeyDown(VK_F6) || pad.bAnalogButtons[XBOX_BUTTON_A]>30;
+        const bool inspect=pad.bAnalogButtons[XBOX_BUTTON_A]>30;
         const bool close=xbox_FramebufferKeyDown(VK_ESCAPE) || pad.bAnalogButtons[XBOX_BUTTON_B]>30;
         if (crownReveal.active() || crownReveal.armed) {
             if ((inspect && !previousInspect) || (close && !previousClose))
@@ -3050,7 +3417,7 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
         // steal a held direction from a conversation, inventory or reward.
         if ((mapPress || spellsPress) && (!mapPress || gameMap.ready()) &&
             !menuMode &&
-            playable() && playerHasControl(playerActor()) && !cinematicCameraActive() &&
+            !nativePicker() && playable() && playerHasControl(playerActor()) && !cinematicCameraActive() &&
             !*guest<unsigned>(0x16041d8) && !story_museum_active() &&
             *guest<int16_t>(playerActor()+0x110)>0 && portal.phase==PortalPhase::idle) {
             if (!mapPress && requestStorySpell()) {
@@ -3067,12 +3434,11 @@ extern "C" void recomp_debug_input(XBOX_INPUT_STATE *state) {
             return;
         }
         if (menuMode) {
-            // On the retail pause screen Enter remains Start (resume).
+            // Desktop Enter/Esc are translated before merging on Pause.
             if (menuMode!=3 && enter) {
                 pad.wButtons &= ~XBOX_GAMEPAD_START;
                 pad.bAnalogButtons[XBOX_BUTTON_A] = 255;
             }
-            if (xbox_FramebufferKeyDown(VK_ESCAPE)) pad.bAnalogButtons[XBOX_BUTTON_B] = 255;
             if (extent <= releaseStick) menuStick.direction = 0;
             if (!menuStick.direction && extent >= engageStick && !menuStick.waitForCenter) {
                 if (std::abs(x)>std::abs(y)) menuStick.direction = x<0 ? XBOX_GAMEPAD_DPAD_LEFT : XBOX_GAMEPAD_DPAD_RIGHT;
@@ -3182,6 +3548,7 @@ extern "C" void recomp_debug_level_begin() {
     arcadeClock=false;
     storySpellShortcut=false;
     if (quickReference.exchange(false)) visible=false;
+    if (page==Page::pcBindings && visible.exchange(false)) xbox_FramebufferMenuKeys(XBOX_MENU_KEYS_OFF);
     nativeMenuInput = false;
     menuStick = {};
     resumeCheck = {};

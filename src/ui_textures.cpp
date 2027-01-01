@@ -230,6 +230,11 @@ ComPtr<ID3D11ComputeShader> compileFilter(ID3D11Device *device, const char *scal
 }
 }
 
+ID3D11ComputeShader *game_particle_filter(ID3D11Device *device) {
+    static const auto filter=compileFilter(device,nullptr);
+    return filter.Get();
+}
+
 unsigned upscale_game_texture(ID3D11Device *device, ID3D11DeviceContext *context,
                         unsigned width, unsigned height, unsigned color, unsigned mipLevels,
                         const uint8_t *pixels, unsigned bytes, const uint8_t *palette, bool enhanced, bool &switchable, UiSprite &sprite,
@@ -283,7 +288,6 @@ unsigned upscale_game_texture(ID3D11Device *device, ID3D11DeviceContext *context
     ID3D11ComputeShader *shader;
     ID3D11Buffer *parameters = nullptr;
     if (isEffect) {
-        static const auto filter = compileFilter(device,nullptr);
         static const auto buffer = [](ID3D11Device *d) {
             ComPtr<ID3D11Buffer> result;
             D3D11_BUFFER_DESC desc{};
@@ -291,7 +295,7 @@ unsigned upscale_game_texture(ID3D11Device *device, ID3D11DeviceContext *context
             d->CreateBuffer(&desc,nullptr,&result);
             return result;
         }(device);
-        shader = filter.Get();
+        shader = game_particle_filter(device);
         parameters = buffer.Get();
         if (!parameters) return 0;
         // Preserve close-up detail without expanding the large flipbooks to 2K.

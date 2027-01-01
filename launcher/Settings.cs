@@ -39,7 +39,7 @@ internal sealed class Setting {
     }
     public void Step(int delta){
         if(Slider){
-            int step=Key=="MasterLevel"?5:Key=="LauncherVolume"?2:1;
+            int step=Key=="MasterLevel"||Key=="MouseSensitivity"?5:Key=="LauncherVolume"?2:1;
             Value=Math.Min(Max,Math.Max(Min,Value+delta*step));
         }else{
             int next=(Index+delta+Choices.Length)%Choices.Length;
@@ -49,6 +49,7 @@ internal sealed class Setting {
     public string Text{
         get {
             if(Choices!=null)return Choices[Index];
+            if(Key=="MouseSensitivity")return Value+"%";
             if(Key=="FovOffset")return Value==0?"Original":Value.ToString("+0;-0")+"°";
             return ((Value*100+Max/2)/Max).ToString()+"%";
         }
@@ -69,6 +70,8 @@ internal sealed class Settings {
         0,new[]{"Auto","Xbox","PlayStation"});
     public string Map;
     string initialMap;
+    internal readonly DesktopBindings Desktop=new DesktopBindings();
+    string initialDesktop;
     readonly List<string> ids=new List<string>{""};
     // WinMM reports the same endpoint identifiers the game saves through WASAPI.
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
@@ -210,10 +213,13 @@ internal sealed class Settings {
             },
             new[]{
                 new Setting("SwapSticks","Movement stick","The other stick controls the camera.",0,new[]{"Left","Right"}),
-                new Setting("InvertCameraX","Invert camera X","Reverse horizontal camera movement in the game.",1,OnOff),
-                new Setting("InvertCameraY","Invert camera Y","Reverse vertical camera movement in the game.",1,OnOff),
+                new Setting("InvertCameraX","Invert stick X","Reverse horizontal camera movement on the controller.",1,OnOff),
+                new Setting("InvertCameraY","Invert stick Y","Reverse vertical camera movement on the controller.",1,OnOff),
                 Prompts,
-                new Setting("Vibration","Vibration","Feel impacts on the active Xbox or PlayStation controller.",1,OnOff)
+                new Setting("Vibration","Vibration","Feel impacts on the active Xbox or PlayStation controller.",1,OnOff),
+                new Setting("MouseSensitivity","Mouse sensitivity","Adjust how far the camera turns. Press F2 in game to see the controls.",100,min:10,max:250),
+                new Setting("MouseInvertY","Invert mouse Y","Move the mouse forward to look down.",0,OnOff),
+                new Setting("MouseTargetFlick","Switch target","While locked on, switch targets with a sideways mouse flick or with the wheel.",1,new[]{"Mouse wheel","Mouse flick"})
             },
             new[]{
                 new Setting("SubtitleScale","Subtitle size","Scale in-game subtitles independently of the display resolution.",100,
@@ -246,6 +252,8 @@ internal sealed class Settings {
         char[] sorted=Map.ToCharArray();Array.Sort(sorted);
         if(new string(sorted)!=DefaultMap)Map=DefaultMap;
         initialMap=Map;
+        Desktop.Load(Read("KeyboardMouseMap"));
+        initialDesktop=Desktop.Encode();
     }
     public void Remap(int logical,int step){
         char[] next=Map.ToCharArray();
@@ -260,12 +268,12 @@ internal sealed class Settings {
             preset.Value=MatchPreset();
             if(preset.Value==Custom)custom=CaptureQuality();
         }
-        if(page==Controls)Map=DefaultMap;
+        if(page==Controls){Map=DefaultMap;Desktop.Reset();}
     }
     public bool Changed{
         get{
             foreach(var pair in initial)if(pair.Key.Value!=pair.Value)return true;
-            return Map!=initialMap || !custom.SequenceEqual(initialCustom);
+            return Map!=initialMap || Desktop.Encode()!=initialDesktop || !custom.SequenceEqual(initialCustom);
         }
     }
     public bool Commit(){
@@ -288,11 +296,13 @@ internal sealed class Settings {
                     Write(temp,"Custom"+quality[i].Key,custom[i].ToString(CultureInfo.InvariantCulture));
             }
             if(Map!=initialMap)Write(temp,"ButtonMap",Map);
+            if(Desktop.Encode()!=initialDesktop)Write(temp,"KeyboardMouseMap",Desktop.Encode());
             if(existing)File.Replace(temp,path,null);
             else File.Move(temp,path);
             foreach(var page in Pages)foreach(var s in page)initial[s]=s.Value;
             initialCustom=(int[])custom.Clone();
             initialMap=Map;
+            initialDesktop=Desktop.Encode();
             return true;
         }catch(IOException){return false;}
         catch(UnauthorizedAccessException){return false;}

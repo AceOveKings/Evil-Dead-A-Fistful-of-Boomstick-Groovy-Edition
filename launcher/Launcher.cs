@@ -12,7 +12,7 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("Evil Dead Launcher")]
 [assembly: AssemblyDescription("Offline launcher for A Fistful of Boomstick")]
-[assembly: AssemblyVersion("1.0.0.11")]
+[assembly: AssemblyVersion("1.0.0.13")]
 
 namespace EvilDead {
 internal sealed partial class Launcher : Form {
@@ -563,7 +563,18 @@ internal sealed partial class Launcher : Form {
         hover=Hit.None;if(options!=null&&!optionCapture)options.ClearPointer();
         Invalidate();base.OnMouseLeave(e);
     }
+    protected override void OnDeactivate(EventArgs e){
+        if(options!=null && options.Listening){options.CancelCapture();Invalidate();}
+        base.OnDeactivate(e);
+    }
     protected override void OnMouseDown(MouseEventArgs e){
+        if(options!=null && options.Listening){
+            int code=e.Button==MouseButtons.Left?1:e.Button==MouseButtons.Right?2:
+                e.Button==MouseButtons.Middle?4:e.Button==MouseButtons.XButton1?5:
+                e.Button==MouseButtons.XButton2?6:0;
+            if(code!=0)options.CaptureKey(code);
+            Invalidate();return;
+        }
         if(e.Button!=MouseButtons.Left)return;
         Point pt=Local(e.Location);
         padActive=false;
@@ -585,6 +596,10 @@ internal sealed partial class Launcher : Form {
         if(key!=Hit.None && key==At(Local(e.Location)))ActivateHit(key);
     }
     protected override void OnMouseWheel(MouseEventArgs e){
+        if(options!=null && options.Listening){
+            if(e.Delta!=0)options.CaptureKey(e.Delta>0?DesktopBindings.WheelUp:DesktopBindings.WheelDown);
+            Invalidate();return;
+        }
         if(browser!=null){browser.Key(e.Delta>0?Keys.Up:Keys.Down);Invalidate();}
         base.OnMouseWheel(e);
     }
@@ -623,6 +638,10 @@ internal sealed partial class Launcher : Form {
     protected override bool ProcessCmdKey(ref Message m,Keys k){
         padActive=false;
         if(k==(Keys.Alt|Keys.F4))return base.ProcessCmdKey(ref m,k);
+        if(options!=null && options.Listening){
+            if((m.LParam.ToInt64() & (1L<<30))==0)options.CaptureKey((int)(k&Keys.KeyCode));
+            Invalidate();return true;
+        }
         if(k==(Keys.Alt|Keys.Enter)){ActivateHit(Hit.Maximize);return true;}
         if(browser!=null){browser.Key(k);Invalidate();return true;}
         if(k==Keys.M && !drag && !help){Sound();return true;}
@@ -714,7 +733,10 @@ internal sealed partial class Launcher : Form {
         else if((fresh&2)!=0)key=Keys.Down;
         else if((fresh&4)!=0)key=Keys.Left;
         else if((fresh&8)!=0)key=Keys.Right;
-        if(browser!=null)browser.Key(key);
+        if(options!=null && options.Listening){
+            if(key==Keys.Escape)options.CancelCapture();
+        }
+        else if(browser!=null)browser.Key(key);
         else if((fresh&0x4000)!=0 && !help)Sound();
         else if(options!=null)options.Key(key);
         else if(key==(Keys.Control|Keys.Enter))ActivateHit(Hit.Options);

@@ -368,8 +368,10 @@ void spellButton(Volume &book,unsigned logical,int center,int y,bool controller,
     static constexpr const wchar_t *names[]={L"A",L"B",L"X",L"Y",L"LB",L"RB",L"LT",L"RT",
         L"\u2191",L"\u2193",L"\u2190",L"\u2192",L"Start",L"Back",L"LS",L"RS"};
     if (!controller) {
-        static constexpr const wchar_t *keys[]={L"Z",L"X",L"C",L"V",L"E",L"Q",L"1",L"3"};
-        book.keycap(keys[logical],center-11,y,22);
+        using B=controls::Bind;
+        static constexpr B keys[]={B::SpellA,B::SpellB,B::SpellX,B::SpellY,
+                                   B::RightHand,B::LeftHand,B::Target,B::Cast};
+        book.keycap(desktopKey(keys[logical]).c_str(),center-11,y,22);
         return;
     }
     unsigned button=sourceButton(logical);

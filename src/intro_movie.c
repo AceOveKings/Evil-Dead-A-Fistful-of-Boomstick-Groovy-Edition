@@ -17,7 +17,6 @@ extern void xbox_FramebufferMovieVisible(int visible);
 extern HRESULT movie_connect_framebuffer(IGraphBuilder *graph, const WCHAR *filename, int widescreen,
                                          long *width, long *height, const LakeResult *result);
 
-enum { movieStart = 1, movieBack = 2, movieAccept = 4 };
 static unsigned heldAfterMovie;
 
 static unsigned movie_buttons(const XBOX_INPUT_STATE *state)
@@ -37,7 +36,7 @@ static unsigned skip_pressed(int frontend)
 
 void recomp_filter_movie_skip(XBOX_INPUT_STATE *state)
 {
-    heldAfterMovie &= movie_buttons(state);
+    heldAfterMovie = movie_skip_held(heldAfterMovie, movie_buttons(state));
     if (heldAfterMovie & movieStart) state->Gamepad.wButtons &= ~XBOX_GAMEPAD_START;
     if (heldAfterMovie & movieBack) state->Gamepad.bAnalogButtons[XBOX_BUTTON_B] = 0;
     if (heldAfterMovie & movieAccept) state->Gamepad.bAnalogButtons[XBOX_BUTTON_A] = 0;

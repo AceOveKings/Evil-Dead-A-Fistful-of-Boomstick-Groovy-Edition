@@ -14,7 +14,7 @@ folder in Easy Setup. Play starts the game directly after import.
 RecompLauncher keeps a separate profile in recompdata\profile. Launching
 the standalone program normally still uses %LOCALAPPDATA%\xboxrecomp.
 
-Check Extras > Achievements for all 86 goals. RC11 also sends unlocks to
+Check Extras > Achievements for all 86 goals. The game sends unlocks to
 RecompLauncher when started from your library. Profile credit depends on
 the hosted list being active. Existing unlocks count as earlier progress.
 
@@ -47,6 +47,32 @@ or a double-click on the launcher logo or an empty part of the title bar.
 Tab or arrows move focus, Enter selects and Ctrl+Tab switches games. Press O
 for Options, M for launcher music or F1 for help. Inside Options, use Tab
 to switch sections, arrows to adjust, Ctrl+Enter to save or Esc to cancel.
+
+Keyboard and mouse in Boomstick
+Hover over a main menu option and left-click to select it.
+Press F2 during play or while paused to see your primary controls.
+Go to Options > Controller > Remap > Button/Key Bindings > Keyboard and
+Mouse. Click a slot, then press a key, click a mouse button or scroll.
+Tab switches groups. Esc cancels a binding. Delete clears an optional slot.
+Changes save automatically. The launcher shares these bindings under
+Options > Controls > Keyboard & mouse bindings. In the launcher, choose
+Done, then Save changes. Menu shortcuts stay the same.
+
+Move with WASD and hold Shift to walk. Move the mouse to look around.
+Left click fires. Hold right click to lock on. Switch Target uses either
+Mouse flick (default) or Mouse wheel. Choose one in Button/Key Bindings
+in the game or Options > Controls in the launcher.
+Use F, middle click or Mouse 4 for melee. Space or Mouse 5 blocks.
+Press E to talk or inspect.
+Scroll to cycle left-hand weapons. Stop scrolling to equip your pick.
+Press 1 or 2 for either hand, scroll to choose and left click to equip.
+R opens your inventory. Scroll to browse and left click to use an item.
+M opens the map. Tab shows your spells. Hold Q and enter the spell
+sequence with Z, X, C and V. Press Esc to pause or resume.
+
+In the Museum, drag to rotate an exhibit and scroll to read the text.
+Change mouse sensitivity and invert Y in the launcher's Options > Controls
+or in the game's Options > Controller > Remap.
 
 During a game
 Press F1 or click both sticks together (L3 + R3 on PlayStation) to pause

@@ -5,6 +5,8 @@
 
 enum class UiSprite { other, fog, hud, autumnLeaf, lettering, overlay, galleryFrame, galleryLogo };
 
+ID3D11ComputeShader *game_particle_filter(ID3D11Device *device);
+
 // Identifies original UI and particle artwork even when it uses its native texture.
 // Returns the number of added mip levels, or zero when using the original view.
 unsigned upscale_game_texture(ID3D11Device *device, ID3D11DeviceContext *context,

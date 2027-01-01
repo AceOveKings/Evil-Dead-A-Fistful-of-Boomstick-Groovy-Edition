@@ -21,6 +21,8 @@
 #include <stdint.h>
 #include "xinput_xbox.h"
 
+enum { XBOX_MENU_KEYS_OFF, XBOX_MENU_KEYS_TEXT, XBOX_MENU_KEYS_BINDINGS };
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -112,6 +114,9 @@ int  xbox_FramebufferKeyDown(int vk);
  * rules (input_map.h). Moves the packet number on every call, as the title
  * looks for edges. */
 void xbox_InputKeyboardState(XBOX_INPUT_STATE *out);
+/* A title can translate the foreground snapshot (including short taps)
+ * before the keyboard is merged with a physical controller. */
+void xbox_InputSetKeyboardFilter(void (*filter)(const uint8_t *, XBOX_GAMEPAD *));
 /* The map below as bindings (input_map.h): what xbox_InputKeyboardState
  * resolves, and what xbox_InputMap_BindingsFormat writes as text. */
 struct InputBindings;

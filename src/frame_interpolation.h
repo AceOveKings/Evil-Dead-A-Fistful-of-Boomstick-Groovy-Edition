@@ -5,6 +5,10 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+// Borrowed from the renderer for the lifetime of the window. Shared textures
+// require both D3D11 devices to use the same physical adapter.
+IDXGIAdapter *recomp_render_adapter(void);
+uint32_t gpu_present_count(void);
 // Device and frame history belong to the presenter. Zero suspends synthesis
 // temporarily. Selecting a nonzero rate at or below 60 releases its buffers.
 void frame_interpolation_set_rate(unsigned rate);

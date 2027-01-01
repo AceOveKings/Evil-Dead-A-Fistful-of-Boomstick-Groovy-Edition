@@ -54,29 +54,37 @@ static inline void pad_caption(char *line, size_t capacity, int kind)
     if (text && strlen(text)<capacity) strcpy(line,text);
 }
 
-// The keyboard layer maps Z/X/C/V to A/B/X/Y. Only custom menus also
-// alias Enter and Escape, and Pause keeps Enter for Resume.
-static inline void keyboard_preset(char *line) {
-    // Combat presets change the actions assigned to the virtual Xbox pad.
-    // Its physical remap screen is separate and never remaps the keyboard.
-    if (!strcmp(line,"[")) line[0]=1;
-    else if (!strcmp(line,"{")) line[0]=2;
-    else if (!strcmp(line,"}")) line[0]=3;
-    else if (!strcmp(line,"]")) line[0]=4;
-    else if (!strcmp(line,"Left trigger")) strcpy(line,"\030");
-    else if (!strcmp(line,"Right trigger")) strcpy(line,"\031");
-    else if (!strcmp(line,"White button")) strcpy(line,"\013");
-    else if (!strcmp(line,"Black button")) strcpy(line,"\014");
+// The native diagram moves its action labels with the chosen pad preset.
+// Display the PC key for each action. Spell combinations still use Z/X/C/V.
+static inline void keyboard_preset(char *line,unsigned preset) {
+    static const char *const labels[]={"[","{","}","]","Black button","White button","Left trigger","Right trigger"};
+    static const char keys[3][8]={
+        {9,13,27,127,12,11,24,25},
+        {9,12,27,11,13,127,24,25},
+        {13,9,27,127,12,11,25,24}
+    };
+    for (unsigned i=0;i<8;++i) if (!strcmp(line,labels[i])) {
+        line[0]=keys[preset<3 ? preset : 0][i];
+        line[1]=0;
+        break;
+    }
 }
 static inline void keyboard_caption(char *line,size_t capacity) {
     const char *text=NULL;
     if (!strcmp(line,"Press START")) text="Press \016";
     else if (!strcmp(line,"START")) text="\016";
-    else if (!strcmp(line,"Press START button to go back to the game")) text="\016 Resume";
+    else if (!strcmp(line,"Press START button to go back to the game")) text="\017 Resume";
+    else if (!strcmp(line,"Press { to exit")) text="\017 Exit";
+    else if (!strcmp(line,"Press [ to use")) text="\016 Use";
+    else if (!strcmp(line,"Press [ to fire the shotgun")) text="Press \033 to fire the shotgun";
+    else if (!strcmp(line,"Press the [ button to attack using the Chainsaw")) text="Press \011 to attack with the chainsaw";
+    else if (!strcmp(line,"Press ] to talk to other characters")) text="Press \177 to talk to other characters";
+    else if (!strcmp(line,"Press the ] button when the Red icon appears to Look at an object"))
+        text="Press \177 when the red icon appears to look at an object";
     else if (!strcmp(line,"Press SELECT to erase") || !strcmp(line,"Press BACK to erase")) text="\020 Erase";
     else if (!strcmp(line,"Press [ to select or press select button to erase")) text="\001 Select    \020 Erase";
     else if (!strcmp(line,"Press the Select button when the Blue icon appears to Use an Inventory Item"))
-        text="Press \020 when the blue icon appears to use an inventory item";
+        text="Press \200 when the blue icon appears to use an inventory item";
     else if (!strcmp(line,"Press left and right on the directional pad to change page")) text="\007\010 Change page";
     else if (!strcmp(line,"Press left and right on the directional pad to change selection") ||
              !strcmp(line,"Press left and right directional buttons to change selection") ||

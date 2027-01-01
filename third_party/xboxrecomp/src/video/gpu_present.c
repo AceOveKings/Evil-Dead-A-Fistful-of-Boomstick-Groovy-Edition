@@ -28,6 +28,11 @@
 #ifdef RECOMP_FRAME_INTERPOLATION
 #include "frame_interpolation.h"
 #include "platform/host_time.h"
+static volatile LONG s_present_count;
+uint32_t gpu_present_count(void)
+{
+    return (uint32_t)InterlockedCompareExchange(&s_present_count, 0, 0);
+}
 #endif
 
 static ID3D11Device             *s_dev;
@@ -152,9 +157,18 @@ int gpu_present_init(HWND hwnd, uint32_t width, uint32_t height)
     sd.Windowed          = TRUE;
     sd.SwapEffect        = DXGI_SWAP_EFFECT_DISCARD;
 
-    hr = D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0,
-                                       NULL, 0, D3D11_SDK_VERSION, &sd,
-                                       &s_chain, &s_dev, NULL, &s_ctx);
+    IDXGIAdapter *adapter = NULL;
+#ifdef RECOMP_FRAME_INTERPOLATION
+    adapter = recomp_render_adapter();
+#endif
+    do {
+        hr = D3D11CreateDeviceAndSwapChain(adapter,
+                adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE,
+                NULL, 0, NULL, 0, D3D11_SDK_VERSION, &sd, &s_chain, &s_dev, NULL, &s_ctx);
+        if (SUCCEEDED(hr) || !adapter) break;
+        /* Preserve the default-device path if the window can't use this adapter. */
+        adapter = NULL;
+    } while (1);
     if (FAILED(hr)) {
         fprintf(stderr, "  [D3D] device/swap chain failed (0x%08lX); staying on GDI\n",
                 (unsigned long)hr);
@@ -265,6 +279,7 @@ static int draw_frame(const uint32_t *pixels, uint32_t width, uint32_t height,
     const int interval = gpu_present_get_vsync();
     HRESULT result = IDXGISwapChain_Present(s_chain, (UINT)interval, 0);
 #ifdef RECOMP_FRAME_INTERPOLATION
+    if (result == S_OK) InterlockedIncrement(&s_present_count);
     if (timed) frame_interpolation_presented(xbox_HostNowNs(), result == S_OK);
 #endif
     if (result == S_OK && interval != s_last_interval) {

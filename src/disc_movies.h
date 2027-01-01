@@ -13,6 +13,17 @@ typedef struct DiscMovie {
     int attract;
 } DiscMovie;
 
+enum { movieStart = 1, movieBack = 2, movieAccept = 4 };
+
+/* Enter is Start during the trailer and A on the main menu. Treat both
+ * as one held skip until release, even if the mapping changes mid-press. */
+static inline unsigned movie_skip_held(unsigned previous, unsigned down)
+{
+    const unsigned confirm = movieStart | movieAccept;
+    if (previous & confirm) previous |= confirm;
+    return previous & down;
+}
+
 static inline int find_disc_movie(const char *path, DiscMovie *out)
 {
     static const char *const modes[] = {"30FPS4x3", "30FPS16x9", "25FPS4x3", "25FPS16x9"};
